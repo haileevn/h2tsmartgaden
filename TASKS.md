@@ -33,3 +33,5 @@
 | P9-05 | 9 | Studio profile, Web Serial Wi-Fi, AP dashboard và HTTPS bootstrap sg.h2t.dev | P0 | BUILD_VERIFIED / SIMULATION_VERIFIED | P9-04 | Factory proof, ticket hardware/tenant, retry receipt, MQTT telemetry; chưa board thật và public domain |
 | P9-06 | 9 | Firmware ESP32/C3/S2/S3 + catalog riêng + hướng dẫn đấu nối trực quan /flash | P0 | BUILD_VERIFIED / TEST_VERIFIED / SIMULATION_VERIFIED | P9-05 | Bốn build thật, chip/flash/offset guards, private assets, sơ đồ GPIO/SVG/mobile; chưa board thật |
 | P12-03 | 12 | GitHub export và standalone Compose/hướng dẫn Coolify | P0 | BUILD_VERIFIED / SIMULATION_VERIFIED | P9-06 | Secrets excluded, fresh DB migration, persistent MQTT TLS, web/API/telemetry local; user tự deploy VPS |
+
+| P12-04 | 12 | Chẩn đoán Coolify dùng nhầm stack dev, báo required DB URLs và hướng dẫn reload Compose | P0 | CONFIG_VERIFIED | P12-03 | Dev thiếu URL dừng sớm, Coolify vẫn validate với secrets đúng, không đổi volumes |

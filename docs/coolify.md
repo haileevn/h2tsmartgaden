@@ -60,3 +60,14 @@ Sau đó `/flash` có bốn gói ESP32/C3/S2/S3 và sơ đồ, `/firmware` thi�
 - Đổi DB passwords trên Coolify không tự rotate PostgreSQL roles đã tồn tại. Muốn rotate cần cập nhật role và biến đồng bộ, có backup trước.
 
 Đã kiểm tra Compose/build/mô phỏng cục bộ; chưa truy cập Coolify của bạn, chưa deploy VPS hoặc sửa DNS. Hệ thống còn backlog tại [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md), chưa có tuyên bố production/hardware đã nghiệm thu toàn bộ.
+
+
+## Lỗi migrate exit1 và thiếu MIGRATION_DATABASE_URL / WORKER_DATABASE_URL
+
+Nếu log báo hai biến này chưa được đặt, mạng có hậu tố `_internal` và không tạo service `mqtt-tls-init`, Coolify đang dùng nội dung Compose phát triển. Riêng đường dẫn `-f docker-compose.yml` trong log chưa đủ kết luận vì Coolify có thể ghi lại tên file sau xử lý; các service/network/biến ở trên mới phân biệt stack.
+
+Trong cấu hình resource Coolify, đặt **Docker Compose Location / Compose File Location** thành **/docker-compose.coolify.yml**, Base Directory **/**, branch **main**. Save, nạp lại nội dung Compose từ Git nếu giao diện có nút Load/Reload Compose File, rồi Redeploy. Nếu resource bật chế độ sửa Compose trực tiếp, cần bỏ nội dung phát triển đã lưu hoặc thay bằng nội dung docker-compose.coolify.yml mới nhất. Trước deploy kiểm tra thấy service **mqtt-tls-init** và network **h2t**.
+
+Giữ nguyên các mật khẩu/keys đã dùng để PostgreSQL khởi tạo; không xóa volume và không tạo lại secrets chỉ để sửa lỗi này. Các biến cần nhập vẫn là POSTGRES_PASSWORD, APP_DB_PASSWORD, WORKER_DB_PASSWORD, CREDENTIAL_KEY, MQTT_WORKER_PASSWORD cùng H2T_DOMAIN/MQTT_BIND_ADDRESS. Stack Coolify tự tạo database URLs; không cần tự thêm MIGRATION_DATABASE_URL hoặc WORKER_DATABASE_URL.
+
+Nếu đã chọn đúng stack mà migrate vẫn lỗi, mở **Logs của service migrate** và lấy phần traceback cuối (không gửi mật khẩu, toàn bộ env hoặc database URL). Log deploy tổng chỉ cho biết exit1, chưa chứa nguyên nhân SQL/Python cụ thể. Không đổi database password khi chưa xác minh lỗi authentication trong service log.

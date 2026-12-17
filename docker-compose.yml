@@ -1,3 +1,4 @@
+# Development stack. For Coolify choose /docker-compose.coolify.yml instead.
 name: h2t-smart-garden
 x-api: &api
   build:
@@ -44,7 +45,7 @@ services:
     <<: *api
     command: [python, -m, h2t.migrate]
     environment:
-      DATABASE_URL: ${MIGRATION_DATABASE_URL}
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?Development Compose requires MIGRATION_DATABASE_URL. On Coolify select docker-compose.coolify.yml}
     restart: "no"
     depends_on:
       postgres: {condition: service_healthy}
@@ -65,7 +66,7 @@ services:
     <<: *api
     user: root
     environment:
-      DATABASE_URL: ${WORKER_DATABASE_URL}
+      DATABASE_URL: ${WORKER_DATABASE_URL:?Development Compose requires WORKER_DATABASE_URL. On Coolify select docker-compose.coolify.yml}
     command: [sh, -c, "python /app/scripts/mqtt_credentials.py && chown -R 1883:1883 /auth"]
     volumes:
       - mqtt-auth:/auth
@@ -97,7 +98,7 @@ services:
     pid: service:mosquitto
     command: [python, /app/scripts/mqtt_credentials.py]
     environment:
-      DATABASE_URL: ${WORKER_DATABASE_URL}
+      DATABASE_URL: ${WORKER_DATABASE_URL:?Development Compose requires WORKER_DATABASE_URL. On Coolify select docker-compose.coolify.yml}
       MQTT_AUTH_WATCH: "true"
     volumes: [mqtt-auth:/auth]
     depends_on: [mosquitto]
@@ -105,7 +106,7 @@ services:
     <<: *api
     command: [python, /app/worker/main.py]
     environment:
-      DATABASE_URL: ${WORKER_DATABASE_URL}
+      DATABASE_URL: ${WORKER_DATABASE_URL:?Development Compose requires WORKER_DATABASE_URL. On Coolify select docker-compose.coolify.yml}
     depends_on: [api, mosquitto]
   telegram-bot:
     build:
@@ -114,7 +115,7 @@ services:
     profiles: [notifications]
     env_file: .env
     environment:
-      DATABASE_URL: ${WORKER_DATABASE_URL}
+      DATABASE_URL: ${WORKER_DATABASE_URL:?Development Compose requires WORKER_DATABASE_URL. On Coolify select docker-compose.coolify.yml}
     networks: [internal]
     restart: unless-stopped
     depends_on: [api]
@@ -123,7 +124,7 @@ services:
     profiles: [email]
     command: [python, /app/scripts/mail_worker.py]
     environment:
-      DATABASE_URL: ${WORKER_DATABASE_URL}
+      DATABASE_URL: ${WORKER_DATABASE_URL:?Development Compose requires WORKER_DATABASE_URL. On Coolify select docker-compose.coolify.yml}
     depends_on: [api]
   web:
     build:

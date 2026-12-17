@@ -112,3 +112,8 @@ Người dùng đã yêu cầu xuất bản mã nguồn lên https://github.com/
 Compose nhận secrets từ Coolify, Secure cookies/đúng Origin HTTPS, simulatorfalse, DB/Redis/API nội bộ, web3000 qua proxyCoolify. MQTT TLS init tạo CA persistent + leafSANmosquitto/sg.h2t.dev, giữ CA qua redeploy và gia hạn leaf khi tác vụ chạy lại trong30ngày trước hết hạn; chưa tự lên lịch. Tài khoản production tạo riêng rồi bootstrap_admin qua migration role.
 
 Đã chạy60Pytest và Ruff, testTLS generation/preservation/renewal/invalidhost. Fresh stack Coolify trong projectDocker riêng đã build và migrate database mới, tạo cert/auth, web/API/MQTT/worker hoạt động cục bộ; không thay database hiện tại, không publish MQTT ra ngoài. Bản deploy chưa được chạy trên máy Coolify của người dùng. .env, keys, SQLite, dependencies, firmware build caches và báo cáo runtime bị loại khỏi Git; quét tệp xuất bản không khớp secrets phát triển/tài khoản kiểm thử hoặc private-key payload/token.
+
+
+## Sửa lỗi chọn Compose trên Coolify (2026-12-17)
+
+Log người dùng cung cấp có warning thiếu MIGRATION_DATABASE_URL/WORKER_DATABASE_URL, network_internal và thiếu mqtt-tls-init: đang chạy nội dung stack phát triển. Chưa có traceback của migrate để kết luận thêm lỗi SQL/Python. Cập nhật docs/coolify.md hướng dẫn đổi/reload ComposeLocation sang /docker-compose.coolify.yml, giữ nguyên secrets/volumes. Stack phát triển đổi biến databaseURL thành required để báo lỗi cấu hình ngay, không truyền chuỗi rỗng vào migrate/worker. Không thay database, không truy cập VPS.
