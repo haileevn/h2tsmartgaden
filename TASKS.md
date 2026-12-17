@@ -38,3 +38,5 @@
 | P12-05 | 12 | Bỏ host-file mount broker trên Coolify, đóng gói config trong image | P0 | BUILD_VERIFIED / SIMULATION_VERIFIED | P12-03 | Mosquitto healthy, named volumes giữ nguyên, web/API/MQTT TLS smoke local |
 
 | P12-06 | 12 | Sửa hướng dẫn Domains Compose :3000 và chẩn đoán503 | P0 | DOC_VERIFIED | P12-03 | Đối chiếu Coolify docs; chờ xác nhận status/domain từ VPS, không tự đổi production |
+
+| P2-05 | 2 | Google/Apple OAuth OIDC và xác nhận mật khẩu đăng ký | P1 | TEST_VERIFIED / CONFIG_READY | P2-01 | State/nonce, verified email, Apple JWKS, callback docs; provider mặc định tắt |

@@ -35,6 +35,7 @@ def accounts():
             "name": name,
             "email": name + "@example.test",
             "password": "strong-test-password-2026",
+            "confirm_password": "strong-test-password-2026",
         }
         response = client.post("/api/v1/auth/register", json=account)
         assert response.status_code == 201, response.text

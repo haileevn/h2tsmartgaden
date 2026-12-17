@@ -6,7 +6,7 @@ test("Tài khoản mới tạo nhà, khu vực và cây bằng API thật",async
  await page.getByRole("button",{name:"Đăng ký ngay"}).click();
  await page.getByLabel("Họ và tên").fill("Vườn kiểm thử UI");
  await page.getByLabel("Email",{exact:true}).fill(`ui-${Date.now()}@example.test`);
- await page.getByLabel("Mật khẩu",{exact:true}).fill("h2t-test-password-2026");
+ await page.getByLabel("Mật khẩu",{exact:true}).fill("h2t-test-password-2026");await page.getByLabel("Xác nhận mật khẩu",{exact:true}).fill("h2t-test-password-2026");
  await page.getByRole("button",{name:"Tạo tài khoản",exact:true}).click();
  await expect(page.getByRole("heading",{name:"Một ngày xanh, bắt đầu từ đây."})).toBeVisible();
  await page.getByRole("button",{name:"Thêm nhà",exact:true}).click();

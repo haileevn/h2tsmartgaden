@@ -363,3 +363,24 @@ class ProvisionTicket(Scoped, Base):
     issued_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
     expires: Mapped[float] = mapped_column(Float)
     receipt_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class OAuthIdentity(Base):
+    __tablename__ = "oauth_identities"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    provider: Mapped[str] = mapped_column(String(20))
+    subject: Mapped[str] = mapped_column(String(255))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    email: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[float] = mapped_column(Float)
+    __table_args__ = (UniqueConstraint("provider", "subject"),)
+
+
+class OAuthState(Base):
+    __tablename__ = "oauth_states"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20))
+    redirect_uri: Mapped[str] = mapped_column(Text)
+    expires: Mapped[float] = mapped_column(Float)
+    used: Mapped[bool] = mapped_column(default=False)
+    next_path: Mapped[str] = mapped_column(String(200), default="/")

@@ -16,6 +16,7 @@ for name in ("admin", "granted", "blocked"):
         "password": uuid.uuid4().hex,
         "name": f"Flash test {name}",
     }
+    account["confirm_password"] = account["password"]
     with httpx.Client(base_url="http://localhost:8000/api/v1", timeout=20) as client:
         response = client.post("/auth/register", json=account)
         assert response.status_code == 201, response.text

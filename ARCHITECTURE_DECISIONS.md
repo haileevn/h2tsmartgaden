@@ -61,3 +61,8 @@ MQTT TLS dùng CA private bền trong volume, leaf SAN mosquitto + sg.h2t.dev. P
 ## ADR — Cấu hình broker nằm trong image khi chạy Coolify (2026-12-17)
 
 Log deploy thực tế cho thấy bind mount mosquitto.production.conf từ source path trên host thất bại vì đường dẫn thành directory/không tồn tại đúng kiểu. Compose Coolify đổi service mosquitto sang build infrastructure/mosquitto/Dockerfile, COPY cấu hình vào image nền eclipse-mosquitto2.0.21. Chỉ auth/certs/data còn là named volumes, không đổi tên volume hoặc secrets. Build context broker loại certs/private keys bằng .dockerignore riêng. Không dùng SSH tạo/xóa source paths trên VPS để chữa triệu chứng.
+
+
+## ADR — OAuth Google/Apple (2026-12-17)
+
+OAuth provider mặc định tắt, bật bằng env trên Coolify. Mỗi start tạo state hash trong DB, one-use/10 phút, next path nội bộ; callback không tin redirect nhập từ browser. Google đổi code lấy userinfo và yêu cầu email_verified. Apple dùng Services ID, form_post callback, client secret JWT ký ES256 từ private key env, kiểm tra ID token bằng Apple JWKS/issuer/audience. Identity khóa theo provider+subject; không tự gộp tài khoản khác email nếu subject chưa có. Local registration yêu cầu confirm_password backend/frontend.

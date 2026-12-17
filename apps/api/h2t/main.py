@@ -12,7 +12,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from sqlalchemy import select, func, update
 from sqlalchemy.exc import IntegrityError
 from argon2.exceptions import VerificationError, InvalidHashError
@@ -52,12 +52,15 @@ class Input(BaseModel):
 
 
 class Register(Input):
-    email: str = Field(
-        min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
-    )
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
     password: str = Field(min_length=12, max_length=256)
+    confirm_password: str = Field(min_length=12, max_length=256)
     name: str = Field(min_length=1, max_length=100)
-
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if self.password != self.confirm_password:
+            raise ValueError("Mật khẩu xác nhận không khớp")
+        return self
 
 class Login(Input):
     email: str
@@ -583,3 +586,6 @@ async def private_firmware_responses(request, call_next):
 from .provisioning import router as provision_router  # noqa: E402
 
 app.include_router(provision_router)
+
+from .oauth import router as oauth_router  # noqa: E402
+app.include_router(oauth_router)

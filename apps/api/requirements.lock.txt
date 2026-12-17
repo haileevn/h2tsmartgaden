@@ -35,3 +35,10 @@ starlette==0.46.2
 typing-extensions==4.16.0
 typing-inspection==0.4.5
 uvicorn==0.34.2
+python-jose[cryptography]==3.3.0
+ecdsa==0.19.2
+pyasn1==0.6.5
+python-jose==3.3.0
+rsa==4.9.1
+six==1.17.0
+python-multipart==0.0.20

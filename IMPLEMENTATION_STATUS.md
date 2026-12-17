@@ -126,3 +126,10 @@ Log mới xác nhận migrate, TLS init và API đã chạy qua; broker lỗi OC
 ## Chẩn đoán 503 trên sg.h2t.dev (2026-12-17)
 
 Kiểm tra HTTP công khai hiện root/API đều503 từ proxy Caddy/Coolify, DNS A14.161.29.98, không có AAAA trong lần kiểm tra. Chưa có quyền truy cập cấu hình/status Coolify VPS để xác nhận upstream hoặc IPVPS chính xác. Đối chiếu tài liệu chính thức Coolify: Domains của DockerCompose phải nhập https://sg.h2t.dev:3000 cho web; publicURL vẫn https://sg.h2t.dev. Hướng dẫn trước chưa ghi rõ port suffix ngay trong ô Domains. Đã sửa README/docs/coolify/Composecomment và bổ sung quy trình kiểm tra web health, DNS và chế độ managed/raw. Không đổi secrets, tắt healthcheck hoặc tự publish port3000; chưa khẳng định503 được sửa trênVPS.
+
+
+## OAuth Google/Apple và xác nhận mật khẩu (2026-12-17)
+
+Đã thêm migration0006 cho OAuthIdentity/OAuthState; backend có OIDC Google và Apple với state một lần, expiry10phút, callback redirect allowlist từ env, Google email_verified, Apple ID token verify JWKS/issuer/audience, Secure session cookie và liên kết subject provider. Provider mặc định tắt. Đăng ký local bắt buộc confirm_password ở Pydantic và giao diện. OAuth user nhận tenant riêng, mật khẩu ngẫu nhiên không dùng để đăng nhập local.
+
+Coolify env example/docs có callback URL Google/Apple và hướng dẫn console/key/secret. Không đưa client secret, Apple .p8 hoặc CREDENTIAL_KEY vào GitHub. Đã chạy63 Pytest, Ruff và TypeScript; cần build/deploy migration0006 trước khi bật provider.

@@ -89,3 +89,44 @@ Coolify có thể build source trong container artifacts rồi chạy dịch v�
 5. Nếu vẫn503, lấy trạng thái + logs riêng của service web/api và giá trị ô Domains (không gửi env/secrets). Có thể cần kiểm tra proxy/network trên máy Coolify; chưa thể kết luận từ trang503 chung.
 
 Tài liệu chính thức: https://coolify.io/docs/knowledge-base/docker/compose (Domains, Compose networking). Trong ô Domains cú pháp :3000 chọn upstream container port; đây không phải yêu cầu mở cổng3000 trên firewall.
+
+## Đăng nhập Google và Apple
+
+OAuth mặc định **tắt**. Khi chưa cấu hình provider, hai nút chỉ hiển thị giao diện; callback trả lỗi an toàn. Mật khẩu local khi đăng ký yêu cầu nhập lại và backend kiểm tra hai giá trị giống nhau.
+
+### Google
+
+1. Mở Google Cloud Console → APIs & Services → OAuth consent screen. Chọn External, điền tên app H2T Smart Garden và email hỗ trợ.
+2. Tạo OAuth Client ID loại **Web application**.
+3. Thêm Authorized JavaScript origin: `https://sg.h2t.dev`.
+4. Thêm Authorized redirect URI chính xác: `https://sg.h2t.dev/api/v1/auth/oauth/google/callback`.
+5. Đặt trong Coolify (Buildtime + Runtime):
+
+```dotenv
+OAUTH_GOOGLE_ENABLED=true
+OAUTH_GOOGLE_CLIENT_ID=...
+OAUTH_GOOGLE_CLIENT_SECRET=...
+OAUTH_GOOGLE_REDIRECT_URI=https://sg.h2t.dev/api/v1/auth/oauth/google/callback
+```
+
+Không đưa client secret vào GitHub. Nếu consent screen còn Testing, thêm email test users; khi production verification cần hoàn tất yêu cầu Google.
+
+### Apple
+
+1. Mở Apple Developer → Certificates, Identifiers & Profiles → Identifiers → tạo **Services ID** (ví dụ `dev.h2t.sg.web`).
+2. Bật Sign in with Apple, Configure domain `sg.h2t.dev` và Return URL chính xác: `https://sg.h2t.dev/api/v1/auth/oauth/apple/callback`.
+3. Tạo Sign in with Apple Key, tải `.p8` một lần, ghi lại Team ID, Key ID và Services ID. Không tải `.p8` vào GitHub.
+4. Đặt biến Coolify (private key giữ nguyên dấu xuống dòng hoặc dùng `\\n`):
+
+```dotenv
+OAUTH_APPLE_ENABLED=true
+OAUTH_APPLE_CLIENT_ID=dev.h2t.sg.web
+OAUTH_APPLE_REDIRECT_URI=https://sg.h2t.dev/api/v1/auth/oauth/apple/callback
+OAUTH_APPLE_TEAM_ID=...
+OAUTH_APPLE_KEY_ID=...
+OAUTH_APPLE_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----
+```
+
+Apple gửi callback bằng `form_post`; domain phải HTTPS và Return URL phải khớp tuyệt đối. Apple chỉ trả email/name đầy đủ lần đầu; hệ thống lưu subject Apple và dùng subject cho các lần sau. Không tự gộp tài khoản theo email nếu provider không xác thực email.
+
+Sau khi nhập biến: Save → Redeploy → kiểm tra nút Google/Apple. Tắt provider bằng `OAUTH_*_ENABLED=false` trước khi đổi credentials. Giữ `CREDENTIAL_KEY` và database volumes.

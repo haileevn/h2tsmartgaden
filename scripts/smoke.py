@@ -30,6 +30,7 @@ if sys.argv[1] == "prepare":
             "email": f"{name}-{uuid.uuid4().hex[:10]}@example.test",
             "password": uuid.uuid4().hex,
         }
+        account["confirm_password"] = account["password"]
         registration = request(client, "POST", "/auth/register", 201, json=account)
         request(
             client,
