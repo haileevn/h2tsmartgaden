@@ -117,3 +117,7 @@ Compose nhận secrets từ Coolify, Secure cookies/đúng Origin HTTPS, simulat
 ## Sửa lỗi chọn Compose trên Coolify (2026-12-17)
 
 Log người dùng cung cấp có warning thiếu MIGRATION_DATABASE_URL/WORKER_DATABASE_URL, network_internal và thiếu mqtt-tls-init: đang chạy nội dung stack phát triển. Chưa có traceback của migrate để kết luận thêm lỗi SQL/Python. Cập nhật docs/coolify.md hướng dẫn đổi/reload ComposeLocation sang /docker-compose.coolify.yml, giữ nguyên secrets/volumes. Stack phát triển đổi biến databaseURL thành required để báo lỗi cấu hình ngay, không truyền chuỗi rỗng vào migrate/worker. Không thay database, không truy cập VPS.
+
+## Sửa bind mount Mosquitto trên Coolify (2026-12-17)
+
+Log mới xác nhận migrate, TLS init và API đã chạy qua; broker lỗi OCI mount not-a-directory cho mosquitto.production.conf trên host Coolify. Đã bỏ bind mount file ở Compose Coolify, thêm Dockerfile Mosquitto COPY cấu hình vào image và .dockerignore loại certs/keys. Named volumes auth/certs/data giữ nguyên, không đổi database/secrets. Đã build và chạy lại stack Coolify thử riêng, Mosquitto healthy; không truy cập VPS hay xóa dữ liệu người dùng.

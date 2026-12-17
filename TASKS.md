@@ -35,3 +35,4 @@
 | P12-03 | 12 | GitHub export và standalone Compose/hướng dẫn Coolify | P0 | BUILD_VERIFIED / SIMULATION_VERIFIED | P9-06 | Secrets excluded, fresh DB migration, persistent MQTT TLS, web/API/telemetry local; user tự deploy VPS |
 
 | P12-04 | 12 | Chẩn đoán Coolify dùng nhầm stack dev, báo required DB URLs và hướng dẫn reload Compose | P0 | CONFIG_VERIFIED | P12-03 | Dev thiếu URL dừng sớm, Coolify vẫn validate với secrets đúng, không đổi volumes |
+| P12-05 | 12 | Bỏ host-file mount broker trên Coolify, đóng gói config trong image | P0 | BUILD_VERIFIED / SIMULATION_VERIFIED | P12-03 | Mosquitto healthy, named volumes giữ nguyên, web/API/MQTT TLS smoke local |

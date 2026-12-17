@@ -71,3 +71,10 @@ Trong cấu hình resource Coolify, đặt **Docker Compose Location / Compose F
 Giữ nguyên các mật khẩu/keys đã dùng để PostgreSQL khởi tạo; không xóa volume và không tạo lại secrets chỉ để sửa lỗi này. Các biến cần nhập vẫn là POSTGRES_PASSWORD, APP_DB_PASSWORD, WORKER_DB_PASSWORD, CREDENTIAL_KEY, MQTT_WORKER_PASSWORD cùng H2T_DOMAIN/MQTT_BIND_ADDRESS. Stack Coolify tự tạo database URLs; không cần tự thêm MIGRATION_DATABASE_URL hoặc WORKER_DATABASE_URL.
 
 Nếu đã chọn đúng stack mà migrate vẫn lỗi, mở **Logs của service migrate** và lấy phần traceback cuối (không gửi mật khẩu, toàn bộ env hoặc database URL). Log deploy tổng chỉ cho biết exit1, chưa chứa nguyên nhân SQL/Python cụ thể. Không đổi database password khi chưa xác minh lỗi authentication trong service log.
+
+
+## Lỗi mount mosquitto.production.conf: not a directory
+
+Coolify có thể build source trong container artifacts rồi chạy dịch vụ trên Docker host, nơi đường dẫn file cấu hình không tồn tại đúng kiểu. Từ bản sửa này, service mosquitto build image bằng infrastructure/mosquitto/Dockerfile; mosquitto.production.conf đã được COPY vào image, không bind mount file từ host. Chứng chỉ, tài khoản/ACL và dữ liệu broker vẫn dùng các named volumes cũ.
+
+Để cập nhật: lấy commit main mới nhất, Save/Reload Compose File nếu Coolify đang giữ nội dung Compose cũ, xác nhận service mosquitto có build.context ./infrastructure/mosquitto và không còn volume ./infrastructure/.../mosquitto.production.conf, rồi Redeploy có rebuild image. Giữ nguyên Environment Variables và volumes. Không cần SSH tạo/xóa file trên VPS, không xóa PostgreSQL hoặc mqtt-certs.

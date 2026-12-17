@@ -87,11 +87,12 @@ services:
       migrate: {condition: service_completed_successfully}
       mqtt-tls-init: {condition: service_completed_successfully}
   mosquitto:
-    image: eclipse-mosquitto:2.0.21
+    build:
+      context: ./infrastructure/mosquitto
+      dockerfile: Dockerfile
     # Set MQTT_BIND_ADDRESS=0.0.0.0 in Coolify for ESP32 access; firewall only TLS8883.
     ports: ["${MQTT_BIND_ADDRESS:-127.0.0.1}:8883:8883"]
     volumes:
-      - ./infrastructure/mosquitto/mosquitto.production.conf:/mosquitto/config/mosquitto.conf:ro
       - mqtt-auth:/mosquitto/auth:ro
       - mqtt-certs:/mosquitto/certs:ro
       - mqtt-data:/mosquitto/data
