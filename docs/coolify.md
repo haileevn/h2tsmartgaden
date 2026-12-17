@@ -1,0 +1,62 @@
+# Deploy H2T lên Coolify
+
+Repository: https://github.com/haileevn/h2tsmartgaden. Nhánh `main`. Build Pack **Docker Compose**, Compose Location **/docker-compose.coolify.yml**, Base Directory **/**. Đây là file standalone; không ghép docker-compose.production.yml và không chạy Caddy trong stack Coolify.
+
+## 1. Domain và biến môi trường
+
+DNS A/AAAA của `sg.h2t.dev` trỏ về VPS Coolify (chỉ đặt AAAA khi IPv6 hoạt động). Nếu dùng Cloudflare, đặt DNS-only cho hostname dùng MQTT; proxy HTTP của Cloudflare không chuyển tiếp MQTT TCP8883 thông thường.
+
+Tạo bộ secrets riêng cho production trên máy tin cậy:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r apps/api/requirements.lock.txt
+.venv/bin/python scripts/coolify_env.py --output .env.coolify
+```
+
+Tệp `.env.coolify` được tạo mới với quyền0600, không ghi đè, đã gitignore. Sao chép **nội dung tệp** vào **Environment Variables** của resource Coolify. Không dùng `.env` phát triển hoặc mật khẩu tài khoản test. Có thể tự tạo secrets theo `.env.coolify.example`; DB passwords dùng64ký tự hex để an toàn khi nội suy URL. `CREDENTIAL_KEY` là Fernet key hợp lệ. Giữ secrets ổn định khi redeploy, đặc biệt CREDENTIAL_KEY vì nó mã hóa MQTT credentials trong database. Không hiển thị secrets ở build log hoặc commit.
+
+Các biến bắt buộc: `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `WORKER_DB_PASSWORD`, `CREDENTIAL_KEY`, `MQTT_WORKER_PASSWORD`. Domain mặc định sg.h2t.dev. `MQTT_BIND_ADDRESS=0.0.0.0` để ESP32 truy cập broker trên VPS; file Compose mặc định loopback nếu chưa đặt biến. Không cần tạo `.env` trong checkout của Coolify; file Compose nhận biến từ Coolify.
+
+## 2. Chọn dịch vụ public và deploy
+
+Gán domain **https://sg.h2t.dev** cho service **web**, cổng nội bộ **3000**. Coolify proxy cấp HTTPS bằng Let’s Encrypt. API đi qua `/api/*` trên cùng domain nhờ Next.js; **không gán domain hoặc public port riêng cho API**, PostgreSQL hay Redis. Cổng8000/5432/6379 chỉ nội bộ.
+
+Chỉ broker publish **TCP8883** khi MQTT_BIND_ADDRESS=0.0.0.0. Mở8883/TCP trong firewall VPS; giữ1883 đóng. Coolify xử lý80/443 cho web/ACME. Tránh dùng một VPS có broker khác đang chiếm8883. Hệ thống build nhiều image; nên có tối thiểu4GBRAM, dung lượng cho PostgreSQL/backups và khoảng trống build Docker.
+
+Nhấn Deploy. `migrate`, `mqtt-tls-init`, `mqtt-auth` là tác vụ one-shot; Exited(0) sau hoàn tất là bình thường. PostgreSQL/Redis/api/web/broker/worker/auth-sync tiếp tục chạy. Migrations tạo database roles và RLS; không chạy bằng database đã có dữ liệu H2T không tương thích. Không xóa volumes khi sửa cấu hình.
+
+## 3. MQTT TLS cho ESP32
+
+Stack tự tạo **CA MQTT riêng** trong persistent volume `mqtt-certs`. Chứng chỉ broker có SAN **mosquitto** (worker nội bộ) và **sg.h2t.dev** (ESP32), không dùng certificate localhost phát triển. CA public trả cho ESP32 qua HTTPS bootstrap đã xác thực; thiết bị kiểm tra TLS/hostname broker bằng CA này. Không cần bỏ xác minh TLS hoặc sửa firmware.
+
+CA private key chỉ nằm trong volume,0600; không được trả qua API hoặc đưa GitHub. Leaf certificate90ngày; tác vụ init tự gia hạn khi chạy lại và còn dưới30ngày, giữ nguyên CA để thiết bị cũ tiếp tục tin. **Cần lên lịch chạy lại ít nhất hàng tuần**: chạy service mqtt-tls-init (hoặc trong terminal của nó, quyềnroot: `python /app/scripts/init_mqtt_tls.py`) rồi restart service mosquitto và tạo lại mqtt-auth-sync để gắn PID namespace của broker mới. Trên CLI server dùng cùng project/biến của resource:
+
+```sh
+docker compose -f docker-compose.coolify.yml run --rm mqtt-tls-init
+docker compose -f docker-compose.coolify.yml restart mosquitto
+docker compose -f docker-compose.coolify.yml up -d --no-deps --force-recreate mqtt-auth-sync
+```
+
+Không chạy lệnh này ngoài context/variables/volumes đúng resource Coolify. Chưa có dịch vụ scheduler gia hạn tự động trong stack; đây là thao tác cần cấu hình vận hành. Đặt cảnh báo hết hạn. CA10năm; việc đổi CA cần quy trình cập nhật trust anchor thiết bị. Không xóa `mqtt-certs` khi redeploy.
+
+## 4. Tạo admin trên database production
+
+Mở https://sg.h2t.dev, đăng ký tài khoản của bạn. Trong terminal service **api** ở Coolify:
+
+```sh
+DATABASE_URL="$MIGRATION_DATABASE_URL" python /app/scripts/bootstrap_admin.py
+```
+
+Nhập email vừa đăng ký. Script cấpSUPER_ADMIN, không tạo mật khẩu mặc định. Đăng nhập bằng mật khẩu bạn đã đặt, vào `/platform` để cấp quyền flash cho tài khoản cần sử dụng. Tài khoản thử trên máy phát triển không được chuyển lên VPS.
+
+Sau đó `/flash` có bốn gói ESP32/C3/S2/S3 và sơ đồ, `/firmware` thiết kế profile, `/setup` cấu hình Wi-Fi/ticket. Chỉ flash theo profile board thật đã xác minh, giữ van12V ngắt. HTTPS và MQTT8883 phải truy cập được trước khi ESP32 tự đăng ký về cloud.
+
+## 5. Kiểm tra và dữ liệu bền vững
+
+- `https://sg.h2t.dev/api/v1/tenants` trả401 khi chưa đăng nhập; đăng nhập/tạo tenant dùng HTTPS cookie Secure. API health chỉ kiểm tra từ service nội bộ `/health`.
+- Kiểm tra logs migrate/api/worker/mosquitto khi thiếu telemetry; không in env hoặc mật khẩu vào log công khai.
+- Sao lưu PostgreSQL, CREDENTIAL_KEY và volume mqtt-certs (gồm CA key) bằng backup mã hóa, hạn chế quyền truy cập. Xem [backup-restore.md](backup-restore.md).
+- Đổi DB passwords trên Coolify không tự rotate PostgreSQL roles đã tồn tại. Muốn rotate cần cập nhật role và biến đồng bộ, có backup trước.
+
+Đã kiểm tra Compose/build/mô phỏng cục bộ; chưa truy cập Coolify của bạn, chưa deploy VPS hoặc sửa DNS. Hệ thống còn backlog tại [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md), chưa có tuyên bố production/hardware đã nghiệm thu toàn bộ.

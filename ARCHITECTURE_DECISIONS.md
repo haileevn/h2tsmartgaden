@@ -1,0 +1,59 @@
+# H2T V5 — Architecture decisions
+
+## ADR-001 — Monorepo tại workspace hiện tại
+Workspace ban đầu trống. Repository đặt trực tiếp ở /Volumes/Data/tuoitudong để giữ một project root. Đã khởi tạo Git repository cục bộ trên nhánh main. Chưa có remote, commit hoặc push.
+
+## ADR-002 — Vertical slice qua simulator trước phần cứng
+Simulator có hardware_id bắt đầu SIM-, factory secret riêng và không có GPIO. Cấu hình commissioning mô phỏng chỉ áp dụng SIM-*. Real-device claim cần factory identity/proof trước khi bật. Không dùng MAC làm bí mật.
+
+## ADR-003 — SQLAlchemy và PostgreSQL RLS
+Application authorization kiểm tra membership trước scope, explicit tenant filters và composite foreign keys. Production API phải dùng non-owner role. Worker có quyền registry toàn cục để suy ra tenant từ topic đã qua device ACL. Không tin tenant_id trong payload.
+
+## ADR-004 — Transactional command outbox
+API tạo command cùng transaction với approval. Worker publish QoS 1 không retain và có retry. Command ID được deduplicate tại thiết bị. ACK và irrigation result tách khỏi publish success.
+
+## ADR-005 — An toàn và evidence
+Emergency stop đặt cloud lock tức thì nhưng phản hồi vẫn chờ device ACK. Task chỉ resolved theo số đo độ ẩm mới và hợp lệ. Không có flow sensor nên không tuyên bố xác minh trạng thái cơ học.
+
+## ADR-006 — Trạng thái triển khai trung thực
+Chỉ đánh dấu trạng thái sau lệnh build/test thực tế. Hardware và production verification được giữ riêng. Tài liệu triển khai development không phải công bố sẵn sàng thương mại.
+
+## ADR-007 — MQTT TLS và auth watcher
+CA development được sinh cục bộ với SAN mosquitto/localhost. Worker và simulator dùng TLS 8883. Password/ACL được tạo atomic từ registry, watcher gửi SIGHUP trong PID namespace broker. Trade-off gồm quyền root của sidecar và revocation session đang kết nối cần hardening thêm.
+
+## ADR-008 — Phạm vi nghiệm thu
+Vertical slice đã được kiểm thử bằng broker và PostgreSQL thật. Native safety tests và firmware build tách khỏi hardware verification. Chưa có model linh kiện, token Telegram, SMTP, domain hoặc production deployment authorization. Các workflow nâng cao còn backlog được ghi rõ, không tuyên bố hoàn tất toàn bộ master prompt.
+
+## ADR-009 — Cổng phát triển
+Cổng 3000 đang có dịch vụ khác nên website H2T dùng 3300 trên loopback. API dùng 8000. Không thay đổi hoặc dừng dịch vụ đang chiếm cổng.
+
+## ADR-010 — Giảm số ứng dụng web trong giai đoạn đầu
+Platform admin là route /platform trong cùng Next.js app, guard quyền riêng ở API. UI component dùng tại apps/web/components/ui, chưa tách packages/ui vì chưa có ứng dụng thứ hai dùng chung. API, worker, bot và firmware vẫn tách source/process. Điều này giảm build/deployment duplication trong vertical slice.
+
+## ADR-011 — Trang nạp USB độc lập trong cùng web app
+Trang /flash yêu cầu session và quyền flash được admin cấp, dùng Web Serial và esptool-js đóng gói từ npm, không tải thư viện từ CDN. Firmware được xuất bằng PlatformIO extra script với offset thật và checksum, theo release content hash. Trang từ chối chip/flash/layout không phù hợp, không erase all, và không tự khởi động lại sau khi ghi. Không dùng helper server có quyền truy cập toàn bộ USB trên máy. Trình duyệt không hỗ trợ API được hướng dẫn dùng Chrome/Edge desktop.
+
+## ADR-012 — Quyền flash chỉ do platform admin cấp
+Theo yêu cầu người dùng, mọi tài khoản mới mặc định bị từ chối flash. SUPER_ADMIN và PLATFORM_ADMIN được quản lý cấp/thu hồi, người dùng chỉ có FlashAccessGrant không được cấp tiếp cho người khác. Firmware được chuyển khỏi public sang API container. Middleware chặn trang, backend kiểm tra từng manifest/binary và authorize trước khi ghi. API role chỉ có SELECT trên grants, mutation dùng guarded platform connection. Không tự cấp quyền cho tài khoản hiện có. Các tài khoản nghiệm thu được tạo riêng.
+
+## ADR — USB setup + AP dashboard + hardware-bound bootstrap (2026-12-17)
+
+Domain cloud cố định https://sg.h2t.dev, TLS xác minh ISRG Root X1 và hostname. Nhanh nhất qua Web Serial /setup; dự phòng AP WPA2 riêng từng board và dashboard 192.168.4.1. Cửa sổ setup 10 phút, mở lại bằng GPIO4 giữ 3 giây, main loop chặn tưới trong cửa sổ; network task không chặn safety loop.
+
+/firmware là studio profile lúc chạy (name/Wi-Fi/telemetry), dùng quyền flash hiện có. /setup cho khách đã đăng nhập, tạo ticket yêu cầu tenant OWNER/ADMIN. Factory registry chỉ ghi qua tài khoản require_flash, không dùng MAC như secret. Bootstrap dùng proof riêng và ticket hardware-bound, tenant do server quyết định. Transaction khóa factory/ticket/tenant; receipt credentials mã hóa cho retry trong thời hạn, không claim lại qua ticket khác hoặc reset. API role có RLS trên tickets, trusted bootstrap lookup dùng worker role được giới hạn bởi hàm kiểm tra proof/ticket, chưa thay toàn bộ kiến trúc admin DB role sẵn có.
+
+Wi-Fi password chỉ browser → USB/AP → NVS, không API. Profile và receipt cloud mỗi loại commit một document NVS, chuyển legacy config khi cần. LittleFS chỉ format tự động khi toàn partition erased 0xFF; corruption không tự xóa. Production còn cần DNS/TLS HTTPS/MQTT và kiểm chứng board/radio/power-cut. Không public deployment hoặc thao tác hardware trong phiên này.
+
+## ADR — Một source, bốn profile và sơ đồ trên trang nạp (2026-12-17)
+
+Mở rộng C3 sang ESP32 DevKit/WROOM32 4MB, S2 Saola1 4MB, S3 DevKitC1 N8 8MB. Giữ thư mục source cũ để không phá tooling, dùng bốn PlatformIO environments. firmware/boards.json sinh header phần cứng trước build và cấp metadata cho sơ đồ/API; các kiểm thử so sánh allowlist frontend với catalog. Giữ chân C3 cũ, dùng ADC1GPIO34 cho ESP32 thường để hoạt động cùng Wi-Fi. S2/S3 dùng Serial qua USB–UART của board tham chiếu; C3 giữ nativeCDC.
+
+Mỗi profile có kho binary/manifest riêng và URLs bảo vệ, authorize/audit gắn cả board_id và release_id; API C3 cũ còn tương thích. Kiểm tra chip/flash khi nối và trước ghi, checksum và bảo vệ partition/NVS giữ nguyên; không cho đổi board trong khi nối/ghi. ESP32 classic không hỗ trợ GET_SECURITY_INFO, dùng read-only eFuse masks theo esptool4.5.1, không ghi fuse và dừng nếu không đọc được security.
+
+Sơ đồ trên /flash là chức năng (không là vị trí chân vật lý), có highlight nhóm, bảng dây, tảiSVG và in. Mạch tải N-MOSFET low-side/van12VDC chỉ là tham chiếu vì chưa có model linh kiện; giữ cảnh báo kiểm tra điện áp ADC, driver logic3.3V, diode, pull-down, nguồn/mass và ngắt12V lúc nạp. Không bịa rating hoặc số terminal module.
+
+## ADR — Xuất bản GitHub và Compose cho Coolify (2026-12-17)
+
+Người dùng yêu cầu push repository haileevn/h2tsmartgaden và tự deploy bằng Coolify. Cho phép commit/push phạm vi source hiện tại; không tự deploy VPS hoặc sửa DNS. Standalone docker-compose.coolify.yml không cần file.env, Coolify proxy HTTPS tới web3000 rồi Next proxy API nội bộ. Secrets tạo riêng bằng coolify_env.py và nhập environment editor; .env/.env.* thực, keys, database, node_modules, .pio và báo cáo runtime không vào Git.
+
+MQTT TLS dùng CA private bền trong volume, leaf SAN mosquitto + sg.h2t.dev. Public CA truyền qua HTTPS bootstrap đã xác thực tới ESP32. Init script giữ CA/key cũ và gia hạn leaf gần hết hạn khi chạy lại; lịch chạy và reload broker do người vận hành cấu hình, chưa có scheduler. Cần giữ CREDENTIAL_KEY, database và CA volume khi redeploy. Mặc định MQTT bind loopback, Coolify env bật0.0.0.0 khi muốn thiết bị truy cập; không public database/API/Redis. Fresh stack được kiểm tra cục bộ riêng, không chuyển tài khoản/dữ liệu local sang production.

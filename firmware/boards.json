@@ -1,0 +1,38 @@
+[
+  {
+    "id": "esp32-c3-super-mini", "name": "ESP32-C3 Super Mini · 4 MB", "chip": "ESP32-C3", "chip_id": 5,
+    "build_profile": "esp32-c3-devkitm-1", "release_directory": "h2t-smart-pot-c3", "flash_bytes": 4194304,
+    "bootloader_offset": 0, "app_size": 1310720, "hardware_prefix": "ESP32C3",
+    "pins": {"soil_adc": 0, "valve": 3, "setup_button": 4, "boot": 9},
+    "serial": "USB native CDC", "usb_hint": "Dùng cổng USB native của C3. Sau khi nạp, đóng trang nạp rồi chọn lại cổng ở trang cài đặt Wi-Fi.",
+    "note": "Build tham chiếu DevKitM-1 cho C3 4 MB. Super Mini có nhiều phiên bản; xác minh ký hiệu GPIO in trên board. Nút BOOT GPIO9 khác nút cài đặt GPIO4.",
+    "reference_url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c3/esp32-c3-devkitm-1/user_guide.html"
+  },
+  {
+    "id": "esp32-devkit-v1", "name": "ESP32 DevKit / WROOM-32 · 4 MB", "chip": "ESP32", "chip_id": 0,
+    "build_profile": "esp32dev", "release_directory": "h2t-smart-pot-esp32", "flash_bytes": 4194304,
+    "bootloader_offset": 4096, "app_size": 1310720, "hardware_prefix": "ESP32",
+    "pins": {"soil_adc": 34, "valve": 26, "setup_button": 27, "boot": 0},
+    "serial": "USB–UART", "usb_hint": "Dùng cổng USB qua CP210x hoặc CH340 của DevKit. Serial Monitor dùng 115200 baud; đóng trước khi chọn cổng trên web.",
+    "note": "Dành cho DevKit dùng ESP32/WROOM-32 và flash 4 MB. GPIO34 là ADC1, chỉ dùng làm ngõ vào cảm biến; không nối van vào chân này.",
+    "reference_url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html"
+  },
+  {
+    "id": "esp32-s2-saola", "name": "ESP32-S2 Saola-1 · 4 MB", "chip": "ESP32-S2", "chip_id": 2,
+    "build_profile": "esp32-s2-saola-1", "release_directory": "h2t-smart-pot-s2", "flash_bytes": 4194304,
+    "bootloader_offset": 4096, "app_size": 1310720, "hardware_prefix": "ESP32S2",
+    "pins": {"soil_adc": 1, "valve": 16, "setup_button": 17, "boot": 0},
+    "serial": "USB–UART", "usb_hint": "Bản này dùng Serial qua USB–UART của Saola-1. Không dùng chân USB D+/D− để nối cảm biến hoặc van.",
+    "note": "Profile Saola-1 4 MB, không phải mọi board S2 Mini. Nếu dùng board khác, đối chiếu pinout, cổng USB và dung lượng flash trước khi nạp.",
+    "reference_url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s2/esp32-s2-saola-1/user_guide.html"
+  },
+  {
+    "id": "esp32-s3-devkitc-n8", "name": "ESP32-S3 DevKitC-1 N8 · 8 MB", "chip": "ESP32-S3", "chip_id": 9,
+    "build_profile": "esp32-s3-devkitc-1", "release_directory": "h2t-smart-pot-s3", "flash_bytes": 8388608,
+    "bootloader_offset": 0, "app_size": 3342336, "hardware_prefix": "ESP32S3",
+    "pins": {"soil_adc": 1, "valve": 16, "setup_button": 17, "boot": 0},
+    "serial": "USB–UART", "usb_hint": "Chọn cổng USB-to-UART của DevKitC-1 (không phải cổng USB native/OTG). Gói này giữ Serial qua UART để cấu hình sau nạp.",
+    "note": "Profile N8: flash 8 MB, không dùng PSRAM. Bản 4 MB hoặc 16 MB cần gói khác; trang nạp sẽ từ chối dung lượng không khớp.",
+    "reference_url": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide.html"
+  }
+]

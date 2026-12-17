@@ -1,0 +1,114 @@
+# H2T V5 — Implementation status
+
+Cập nhật 2026-12-17. Phase 0–1 và vertical slice đã có mã chạy thực tế. Phase 2–9 và 11–12 có phần đã kiểm chứng và phần còn backlog. Chưa hoàn tất toàn bộ master prompt V5.
+
+## Kết quả dùng được
+
+Website phát triển đang chạy tại http://localhost:3300. API docs tại http://localhost:8000/docs. Đăng ký tài khoản mới để dùng không gian riêng, không có dữ liệu mẫu. Các tài khoản smoke/E2E là tài khoản kiểm thử độc lập.
+
+Vertical slice đã chạy qua PostgreSQL và Mosquitto TLS thật gồm đăng ký, tenant cá nhân, đăng nhập, nhà, khu vực, cây, simulated ESP32 claim, assignment, telemetry, approval, outbox, MQTT command, ACK và irrigation result. Tenant isolation được kiểm tra bằng hai tài khoản, PostgreSQL RLS role không BYPASSRLS và MQTT cross-device ACL.
+
+## Đã triển khai
+
+- Argon2id, session cookie HttpOnly, refresh/logout/logout-all, password change/reset, profile, verification outbox và export.
+- Tenant membership, invitation email binding, OWNER/ADMIN/OPERATOR/VIEWER authorization, owner transfer.
+- Plan/quota/subscription cấp thủ công, platform dashboard/API, expiry không sửa chế độ tưới cục bộ.
+- House/zone/plant, composite constraints, claim atomic, factory registry proof, assignment/location history.
+- MQTT TLS, device credentials/ACL, credential watcher, telemetry schema, event dedup, transactional command outbox và ACK.
+- Approval/skip/reject/snooze, task/manual watering verification, reminders/overdue và in-app notifications.
+- Manual watering/stop, emergency stop chờ ACK, local C++ irrigation/safety engine.
+- Next.js customer dashboard, tài khoản và platform admin, PWA manifest, mobile nav, light/dark, WebSocket invalidate + polling.
+- Firmware ESP32-C3 với safe boot, NVS lock/budget/replay ledger, TLS network task riêng, ADC calibration reference, LittleFS bounded journal và application ACK.
+- Optional aiogram bot source với account linking và guarded approval callback, SMTP delivery worker source.
+- Compose, Alembic, Caddy production overlay, encrypted backup/restore tools và CI definition.
+- Tài liệu người dùng/kỹ thuật tại docs, yêu cầu gốc được bảo toàn.
+
+## Kiểm chứng đã chạy
+
+- Ruff lint thành công.
+- Pytest 40 tests trong lần chạy cuối, kiểm tra lại kết quả nếu tiếp tục thay đổi.
+- 14 native safety scenarios đã chạy, PlatformIO native build thành công.
+- Next.js production build và TypeScript check thành công.
+- Playwright 2 E2E tests đã chạy thành công, đã gồm cập nhật hồ sơ và chặn tài khoản thường ở platform admin.
+- PostgreSQL migrations, non-owner RLS, claim race, SaaS quota/expiry và MQTT TLS/ACL đã chạy trực tiếp.
+- Backup mã hóa đã restore vào database mới h2t_restore_verified_20261217, giữ nguyên database chính.
+- Firmware build ESP32-C3 cuối thành công, RAM 41.748 bytes và flash application 955.976 bytes theo target build. Chưa flash.
+- Production Compose overlay validate thành công, chưa chạy public deployment.
+
+## Chưa hoàn tất
+
+- Device transfer giữa tenant, replacement workflow và ownership epochs giữ lịch sử tenant cũ.
+- Desired/reported calibration config xuyên thiết bị, calibration wizard, schedules theo lịch tuần và BLE (portal Wi-Fi đã có).
+- Signed OTA, staged fleet rollout và rollback.
+- HOUSE_MANAGER theo house/zone scopes, TOTP 2FA, quy trình xóa/ẩn danh tài khoản cuối cùng.
+- Web Push, notifications delivery/retry/quiet hours/escalation đầy đủ, toàn bộ bot commands.
+- Telemetry aggregation/retention jobs, upload ảnh và file authorization, pagination/CRUD đầy đủ.
+- Billing provider thực, support grants, feature flags, monitoring metrics và automated backup scheduling.
+- Load test mục tiêu 500 thiết bị, độc lập pentest và production hardening.
+
+## Blockers và giả định
+
+Chưa có phần cứng hoặc model cảm biến/van/MOSFET/nguồn. Người dùng chưa cung cấp thông số cụ thể, các mục điện/nước giữ trạng thái chờ xác nhận. Không tự suy đoán ADC voltage range, coil current, áp lực hoặc linh kiện bảo vệ.
+
+Đã có domain đích sg.h2t.dev; chưa có cấu hình DNS/VPS và production certificates, Telegram token hoặc SMTP credentials. Không gửi thông báo thật hoặc triển khai ra Internet. Board build DevKitM-1 chỉ dùng target toolchain cho ESP32-C3, cần xác nhận Super Mini thực tế.
+
+MQTT auth watcher dùng root/PID namespace. API có platform database credential cho admin routes. Đây là các trade-off cần harden trước production. RLS được kiểm chứng cho đường API thông thường, không có tuyên bố hệ thống đã pentest.
+
+## Continuity
+
+Repository Git cục bộ nhánh main, chưa commit/push. Không xóa database, không flash và không mở van thật. Đọc AGENTS.md, TASKS.md, status và git status trước phiên tiếp theo. Công việc tiếp theo ưu tiên ownership epochs/transfer, config-reported calibration và schedule hoàn chỉnh, sau đó signed OTA và hardware commissioning khi có linh kiện.
+
+## Lần kiểm tra tích hợp cuối
+
+Sau khi sửa simulator reconnect, chuỗi smoke dừng khi có lỗi đã chạy thành công toàn bộ. PostgreSQL RLS, MQTT TLS roundtrip, cross-device ACL, claim race, platform authorization, quota và expiry đều qua. Website E2E 2 tests gồm account/profile/platform authorization đã qua. npm audit có 0 vulnerabilities. Container bot đã build, không chạy gửi tin.
+
+## Trang nạp USB riêng
+
+Đã thêm http://localhost:3300/flash, yêu cầu đăng nhập và quyền flash do admin cấp. Trang dùng Web Serial với esptool-js 0.7.1, chọn cổng, kiểm tra ESP32-C3/flash 4MB/security flags, kiểm tra SHA-256, bảo vệ layout/NVS mặc định và tùy chọn cài mới có xác nhận riêng, ghi bốn ảnh đúng offset, đối chiếu MD5 thiết bị, nhật ký và khởi động lại theo thao tác người dùng. Có hướng dẫn Chrome/Edge khi trình duyệt thiếu API.
+
+PlatformIO export_web.py xuất binaries và manifest từ FLASH_EXTRA_IMAGES thật. Gói hiện tại release 41409ae769047f23. Không erase all và không gửi dữ liệu USB lên server. Đã qua 23 kiểm thử frontend mô phỏng, 4 kiểm thử package Python và 4 browser E2E riêng cho trang nạp. Firmware build/package và Next.js production build đã chạy thành công. Chưa mở cổng USB thật hoặc flash board, chưa HARDWARE_VERIFIED. Xem docs/web-flasher.md.
+
+Kiểm tra hồi quy website đã phát hiện assertion đăng nhập đang chờ chưa đủ thời gian khi API chậm. Kiểm thử được sửa để chờ HTTP response thực trước khi kiểm tra thông báo. Không thay đổi auth hoặc rate limit.
+
+Lượt nghiệm thu cuối của thay đổi Web Serial đạt 23/23 Vitest, 6/6 Playwright toàn website, 4/4 package tests (tổng backend 32), build firmware/package và web đều thành công. Container web chạy trên cổng 3300. Chưa nạp thiết bị vật lý.
+
+## Phân quyền flash theo tài khoản
+
+Đã thay đổi theo yêu cầu người dùng. Trang /flash yêu cầu session, chỉ SUPER_ADMIN/PLATFORM_ADMIN hoặc tài khoản có FlashAccessGrant enabled được sử dụng. /platform có tìm kiếm tài khoản và cấp/thu hồi quyền, ghi FlashAccessAudit. Tenant OWNER/ADMIN không tự có quyền flash. Không cấp quyền cho tài khoản thật trong phiên triển khai, chỉ dùng tài khoản kiểm thử riêng.
+
+Firmware đã chuyển khỏi public sang firmware/releases và đóng gói trong API container. Manifest/binary và authorize kiểm tra quyền ở từng request, private/no-store. Trang kiểm tra quyền trước kết nối, khi chờ và ngay trước ghi. Thu hồi chặn lần nạp/tải tiếp theo, không cắt ngang ghi đang chạy.
+
+Đã chạy 40 Pytest tests, 25 Vitest tests, Next.js build, migration 0004 và smoke PostgreSQL cho grant/revoke/private assets. Lượt E2E cuối đạt 8/8, gồm admin cấp/thu hồi, blocked/authorized accounts và hồi quy website. Gói firmware vẫn build/xuất kho riêng thành công. Chưa thao tác USB thật.
+
+
+## Studio profile và onboarding ESP32 (2026-12-17)
+
+Đã chạy /firmware (quyền flash do admin cấp) và /setup (cấu hình Wi-Fi/ghép tenant) trên localhost:3300. Studio thiết kế profile lúc chạy gồm tên, Wi-Fi và chu kỳ gửi dữ liệu, không có server biên dịch source tùy ý. Tách luồng nạp tại /flash, thêm liên kết sau nạp và từ dashboard chính.
+
+Firmware có USB RPC có ID/timeout, scan Wi-Fi bất đồng bộ, AP WPA2 mật khẩu riêng từng thiết bị, DNS captive redirect và dashboard cục bộ 192.168.4.1. AP mở 10 phút cho thiết bị chưa ghép, mở lại bằng nút tham chiếu GPIO4 giữ 3 giây. HTTP cục bộ kiểm tra AP interface, Host, Origin và secret. Main loop dừng/chặn tưới khi setup; commissioning/calibration qua USB vật lý là bước riêng. Wi-Fi credentials không gửi API, không in log thông thường.
+
+HTTPS bootstrap về sg.h2t.dev xác minh CA và hostname, ràng buộc factory proof + ticket theo hardware/tenant, quota/subscription và quyền tại thời điểm đổi mã. Retry cùng receipt mã hóa trong 10 phút; ticket khác không đổi ownership. Tạo Device mặc định DISABLED, cấp MQTT riêng, gửi telemetry ngay sau MQTT connect và theo chu kỳ. NVS lưu nguyên khối profile/receipt, tự chuyển cấu hình USB legacy. LittleFS chỉ format tự động khi toàn partition erased, báo lỗi nếu không mount được filesystem có dữ liệu.
+
+Đã chạy 44 Pytest, 28 Vitest, TypeScript, Ruff, Next production Docker build, 16 native safety scenarios (thêm chặn tưới/giữ emergency lock khi setup) và PlatformIO firmware/package. Lượt browser nghiệm thu cuối đạt 11/11 tests toàn website, gồm flash/setup/portal và garden. PostgreSQL migration 0005 đã áp dụng; smoke trực tiếp kiểm tra bootstrap/retry/ownership, RLS tickets, tự tạo MQTT credential/ACL, telemetry TLS/application ACK và dữ liệu hiện đúng dashboard tenant. Thiết bị trong smoke và USB trong browser đều mô phỏng, không mở cổng thật. Gói build mới ceb1521283d62656; RAM 42.756 bytes, code 1.047.448 bytes, application partition 1.310.720 bytes.
+
+Chưa HARDWARE_VERIFIED; chưa Wi-Fi radio/USB flash/NVS power-cut trên ESP32 thật. Domain mới là cấu hình đích: chưa thay DNS, chưa public port, chưa triển khai HTTPS/MQTT production. CA development không xác minh được broker sg.h2t.dev cho board thật; cần chứng chỉ broker/SAN/CA và DNS phù hợp. Xem docs/device-provisioning.md và docs/deployment.md.
+
+## Firmware nhiều dòng và sơ đồ trực quan /flash (2026-12-17)
+
+Đã có bốn lựa chọn trên /flash: ESP32-C3 Super Mini4MB (DevKitM1 tham chiếu), ESP32 DevKit/WROOM32 4MB, ESP32-S2 Saola1 4MB, ESP32-S3 DevKitC1 N8 8MB/noPSRAM. Source an toàn/onboarding dùng chung; catalog firmware/boards.json sinh header pin map khi build và cấp hướng dẫn qua API. C3 ADC0/valve3/setup4; ESP32 ADC34/valve26/setup27; S2/S3 ADC1/valve16/setup17. Hardware prefix, nút vật lý commissioning, AP suffix và USB status theo đúng profile. C3 giữUSBnativeCDC; các profile mới SerialUSB–UART.
+
+Mỗi board có package/manifest riêng. Chip ID và flash size được kiểm tra ở kết nối và trước ghi, ESP32 classic đọc eFuse thay GET_SECURITY_INFO không hỗ trợ. Không cho đổi board khi đang nối/ghi. SHA-256, MD5, partition/NVS guard và quyền admin/grant không đổi. Catalog/manifest/binary đều protected/no-store, authorize audit thêm board_id. Endpoint C3 cũ còn hoạt động.
+
+Ngay trên trang nạp có sơ đồ thay theo board, làm nổi đường cảm biến/van/nút, bảng nối nhanh, hướng dẫn BOOT/reset và USB, tảiSVG đầy đủ và in riêng phần hướng dẫn. Đây là sơ đồ chức năng N-MOSFET low-side, không mô tả vị trí chân vật lý; model linh kiện/rating/terminal vẫn cần xác minh.
+
+Đã build/package thành công cả4target: C3 release8aa4a1f79ccd717d, ESP32 release60a4eb680e2e026d, S2 releasebec860ba4e70ea1d, S3 release21e5a05e5aa58c29. API/web Docker production build thành công và chạy local3300. Kiểm thử đã đạt54Pytest,40Vitest,13Playwright toàn website, Ruff và TypeScript. Gồm private assets bốn board, chặn chip/flash/security, không dùng nhầm response khi đổi lựa chọn, bootstrapping cả4prefix, tảiSVG, desktop/mobile và hồi quy quyền flash/setup.
+
+Chưa flash hoặc kiểm chứng USB/radio/ADC/van thực trên bất kỳ dòng mới nào; không HARDWARE_VERIFIED. sg.h2t.dev vẫn chưa public deployment. Chi tiết docs/multiboard-firmware.md; ảnh docs/verification/flash-multiboard-desktop.png và flash-multiboard-mobile.png.
+
+## Chuẩn bị GitHub và Coolify (2026-12-17)
+
+Người dùng đã yêu cầu xuất bản mã nguồn lên https://github.com/haileevn/h2tsmartgaden.git (main), thay thế ràng buộc không commit/push trước đây trong phạm vi này. Không triển khai VPS hoặc thay DNS. README có đường dẫn hướng dẫn Coolify, docker-compose.coolify.yml standalone, .env.coolify.example không có secret, scriptcoolify_env.py tạo secret0600 không ghi đè.
+
+Compose nhận secrets từ Coolify, Secure cookies/đúng Origin HTTPS, simulatorfalse, DB/Redis/API nội bộ, web3000 qua proxyCoolify. MQTT TLS init tạo CA persistent + leafSANmosquitto/sg.h2t.dev, giữ CA qua redeploy và gia hạn leaf khi tác vụ chạy lại trong30ngày trước hết hạn; chưa tự lên lịch. Tài khoản production tạo riêng rồi bootstrap_admin qua migration role.
+
+Đã chạy60Pytest và Ruff, testTLS generation/preservation/renewal/invalidhost. Fresh stack Coolify trong projectDocker riêng đã build và migrate database mới, tạo cert/auth, web/API/MQTT/worker hoạt động cục bộ; không thay database hiện tại, không publish MQTT ra ngoài. Bản deploy chưa được chạy trên máy Coolify của người dùng. .env, keys, SQLite, dependencies, firmware build caches và báo cáo runtime bị loại khỏi Git; quét tệp xuất bản không khớp secrets phát triển/tài khoản kiểm thử hoặc private-key payload/token.

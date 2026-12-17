@@ -1,0 +1,149 @@
+name: h2t-smart-garden
+x-api: &api
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+  env_file: .env
+  restart: unless-stopped
+  networks: [internal]
+  volumes: [mqtt-certs:/certs:ro]
+  mem_limit: 512m
+  cpus: 1.0
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    environment:
+      POSTGRES_DB: h2t
+      POSTGRES_USER: h2t
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [internal]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U h2t -d h2t"]
+      interval: 5s
+      retries: 20
+  redis:
+    image: redis:7.4.3-alpine
+    networks: [internal]
+    restart: unless-stopped
+    command: [redis-server, --appendonly, "yes"]
+    volumes: [redis:/data]
+    mem_limit: 128m
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 10s
+      retries: 5
+  migrate:
+    <<: *api
+    command: [python, -m, h2t.migrate]
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL}
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    <<: *api
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      DEVICE_MQTT_HOST: ${DEVICE_MQTT_HOST:-sg.h2t.dev}
+      DEVICE_MQTT_PORT: ${DEVICE_MQTT_PORT:-8883}
+      DEVICE_MQTT_CA: ${DEVICE_MQTT_CA:-/certs/ca.crt}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      retries: 10
+  mqtt-auth:
+    <<: *api
+    user: root
+    environment:
+      DATABASE_URL: ${WORKER_DATABASE_URL}
+    command: [sh, -c, "python /app/scripts/mqtt_credentials.py && chown -R 1883:1883 /auth"]
+    volumes:
+      - mqtt-auth:/auth
+      - mqtt-certs:/certs
+      - ./infrastructure/mosquitto/certs:/tls-source:ro
+    restart: "no"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  mosquitto:
+    image: eclipse-mosquitto:2.0.21
+    ports: ["127.0.0.1:1883:1883", "127.0.0.1:8883:8883"]
+    volumes:
+      - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt-auth:/mosquitto/auth:ro
+      - mqtt-data:/mosquitto/data
+      - mqtt-certs:/mosquitto/certs:ro
+    networks: [internal]
+    restart: unless-stopped
+    mem_limit: 256m
+    healthcheck:
+      test: [CMD-SHELL, "pidof mosquitto >/dev/null && test -s /mosquitto/auth/passwd"]
+      interval: 10s
+      retries: 5
+    depends_on:
+      mqtt-auth: {condition: service_completed_successfully}
+  mqtt-auth-sync:
+    <<: *api
+    user: root
+    pid: service:mosquitto
+    command: [python, /app/scripts/mqtt_credentials.py]
+    environment:
+      DATABASE_URL: ${WORKER_DATABASE_URL}
+      MQTT_AUTH_WATCH: "true"
+    volumes: [mqtt-auth:/auth]
+    depends_on: [mosquitto]
+  worker:
+    <<: *api
+    command: [python, /app/worker/main.py]
+    environment:
+      DATABASE_URL: ${WORKER_DATABASE_URL}
+    depends_on: [api, mosquitto]
+  telegram-bot:
+    build:
+      context: .
+      dockerfile: apps/telegram-bot/Dockerfile
+    profiles: [notifications]
+    env_file: .env
+    environment:
+      DATABASE_URL: ${WORKER_DATABASE_URL}
+    networks: [internal]
+    restart: unless-stopped
+    depends_on: [api]
+  mail-worker:
+    <<: *api
+    profiles: [email]
+    command: [python, /app/scripts/mail_worker.py]
+    environment:
+      DATABASE_URL: ${WORKER_DATABASE_URL}
+    depends_on: [api]
+  web:
+    build:
+      context: ./apps/web
+      args:
+        API_INTERNAL_URL: http://api:8000
+    ports: ["127.0.0.1:3300:3000"]
+    networks: [internal]
+    restart: unless-stopped
+    depends_on: [api]
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      retries: 5
+networks:
+  internal:
+volumes:
+  postgres:
+  redis:
+  mqtt-auth:
+  mqtt-data:
+  mqtt-certs:

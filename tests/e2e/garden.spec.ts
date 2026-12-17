@@ -1,0 +1,58 @@
+import { test, expect } from "../../apps/web/node_modules/@playwright/test";
+
+test("Tài khoản mới tạo nhà, khu vực và cây bằng API thật",async({page})=>{
+ const failures:string[]=[];page.on("pageerror",e=>failures.push(e.message));
+ await page.goto("/");
+ await page.getByRole("button",{name:"Đăng ký ngay"}).click();
+ await page.getByLabel("Họ và tên").fill("Vườn kiểm thử UI");
+ await page.getByLabel("Email",{exact:true}).fill(`ui-${Date.now()}@example.test`);
+ await page.getByLabel("Mật khẩu",{exact:true}).fill("h2t-test-password-2026");
+ await page.getByRole("button",{name:"Tạo tài khoản",exact:true}).click();
+ await expect(page.getByRole("heading",{name:"Một ngày xanh, bắt đầu từ đây."})).toBeVisible();
+ await page.getByRole("button",{name:"Thêm nhà",exact:true}).click();
+ await page.getByRole("dialog").getByLabel("Tên",{exact:true}).fill("Nhà UI");
+ await page.getByRole("button",{name:"Lưu thay đổi"}).click();
+ await expect(page.getByRole("dialog")).toHaveCount(0);
+ await page.getByRole("button",{name:"Nhà & khu vực",exact:true}).click();
+ await page.getByRole("button",{name:"Thêm khu vực",exact:true}).click();
+ await page.getByRole("dialog").getByLabel("Tên",{exact:true}).fill("Ban công UI");
+ await page.getByRole("dialog").getByRole("combobox",{name:"Nhà",exact:true}).selectOption({label:"Nhà UI"});
+ await page.getByRole("button",{name:"Lưu thay đổi"}).click();
+ await expect(page.getByRole("dialog")).toHaveCount(0);
+ await page.getByRole("button",{name:"Cây trồng",exact:true}).click();
+ await page.getByRole("button",{name:"Thêm cây",exact:true}).first().click();
+ await page.getByRole("dialog").getByLabel("Tên",{exact:true}).fill("Mai UI");
+ await page.getByRole("dialog").getByRole("combobox",{name:"Nhà",exact:true}).selectOption({label:"Nhà UI"});
+ await page.getByRole("dialog").getByRole("combobox",{name:"Khu vực",exact:true}).selectOption({label:"Ban công UI"});
+ await page.getByRole("button",{name:"Lưu thay đổi"}).click();
+ await expect(page.getByRole("heading",{name:"Mai UI",exact:true})).toBeVisible();
+ await page.getByRole("button",{name:"Tổng quan",exact:true}).click();
+ await page.screenshot({path:"../../docs/verification/dashboard-desktop.png",fullPage:true,animations:"disabled"});
+ await page.goto("/account");
+ await expect(page.getByRole("heading",{name:"Tài khoản & bảo mật",exact:true})).toBeVisible();
+ await page.getByLabel("Họ và tên",{exact:true}).fill("Vườn UI đã cập nhật");
+ await page.getByRole("button",{name:"Lưu hồ sơ",exact:true}).click();
+ await expect(page.getByRole("status")).toContainText("Đã cập nhật hồ sơ");
+ await page.goto("/platform");
+ await expect(page.getByRole("alert").filter({hasText:"Cần quyền quản trị nền tảng"})).toBeVisible();
+ await page.goto("/");
+ await page.setViewportSize({width:390,height:844});
+ await expect(page.getByRole("heading",{name:"Một ngày xanh, bắt đầu từ đây."})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+ await page.screenshot({path:"../../docs/verification/dashboard-mobile.png",fullPage:true,animations:"disabled"});
+ await page.getByRole("button",{name:"Mở menu"}).click();
+ await page.getByRole("button",{name:"Thiết bị",exact:true}).first().click();
+ await expect(page.getByRole("heading",{name:"H2T Smart Pot",exact:true})).toBeVisible();
+ expect(failures).toEqual([]);
+});
+
+test("Sai mật khẩu và origin không hợp lệ bị chặn",async({page,request})=>{
+ await page.goto("/");
+ await page.getByLabel("Email",{exact:true}).fill("nobody@example.test");
+ await page.getByLabel("Mật khẩu",{exact:true}).fill("incorrect-password");
+ const [loginResponse]=await Promise.all([page.waitForResponse(response=>response.url().endsWith("/api/v1/auth/login")&&response.request().method()==="POST"),page.getByRole("button",{name:"Đăng nhập",exact:true}).click()]);
+ expect(loginResponse.status()).toBe(401);
+ await expect(page.getByRole("alert").filter({hasText:"Email hoặc mật khẩu không đúng"})).toContainText("Email hoặc mật khẩu không đúng");
+ const response=await request.post("http://localhost:8000/api/v1/auth/login",{headers:{Origin:"https://evil.example"},data:{email:"nobody@example.test",password:"incorrect-password"}});
+ expect(response.status()).toBe(403);
+});

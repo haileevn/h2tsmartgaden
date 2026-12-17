@@ -1,0 +1,169 @@
+#include <Arduino.h>
+#include <Preferences.h>
+#include <LittleFS.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <PubSubClient.h>
+#include <ArduinoJson.h>
+#include <esp_task_wdt.h>
+#include <time.h>
+#include "hardware_profile.h"
+#include "offline_journal.h"
+#include "onboarding.h"
+#include <esp_partition.h>
+#include "../../shared/irrigation_engine.h"
+
+HardwareProfile hardware;
+Preferences prefs;
+class ValveOutput : public h2t::Valve {
+public:
+ void command(bool open) override {digitalWrite(hardware.valve,open==hardware.activeHigh?HIGH:LOW);}
+} valve;
+class PersistentSafety : public h2t::Storage {
+public:
+ bool saveLock(bool v) override {return prefs.putBool("lock",v)>0;}
+ bool reserveBudget(uint32_t v) override {return prefs.putUInt("budget",v)>0;}
+} safety;
+h2t::Engine* engine=nullptr;
+h2t::Config config;
+QueueHandle_t incoming, outgoing;
+struct Message {char payload[1024];};
+String deviceId,bootId; uint32_t sequence=0,lastSample=0,lastPublish=0;float moisture=0;bool sensorValid=false;
+WiFiClientSecure tls;
+PubSubClient mqtt(tls);
+String prefix;
+OfflineJournal journal;
+Onboarding onboarding;
+uint32_t journalDrops=0;
+uint32_t eventSequence=0;
+
+void queueJson(JsonDocument& doc){
+ if(!doc["event_id"].is<const char*>())doc["event_id"]=bootId+"-e"+String(++eventSequence);
+ Message m={};serializeJson(doc,m.payload,sizeof(m.payload));
+ if(xQueueSend(outgoing,&m,0)!=pdTRUE)++journalDrops;
+}
+void acknowledge(const char* id,const char* status){JsonDocument doc;doc["command_id"]=id;doc["status"]=status;doc["moisture_after"]=moisture;doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;queueJson(doc);}
+// Network work runs separately, so DNS/TLS reconnect cannot block the local safety loop.
+void networkTask(void*){
+ onboarding.begin();
+ String ca,host,credential;
+ auto loadCloud=[&](){
+  JsonDocument cloud;auto error=deserializeJson(cloud,onboarding.cloud());
+  if(!error){deviceId=cloud["device_id"]|"";ca=cloud["ca"]|"";host=cloud["mqtt_host"]|"";credential=cloud["mqtt_pass"]|"";}
+  else {deviceId=prefs.getString("device_id");ca=prefs.getString("ca");host=prefs.getString("mqtt_host");credential=prefs.getString("mqtt_pass");}
+  prefix="h2t/smartgarden/v1/devices/"+deviceId;
+  if(!ca.isEmpty())tls.setCACert(ca.c_str());
+  mqtt.setServer(host.c_str(),error?prefs.getUInt("mqtt_port",8883):cloud["mqtt_port"]|8883);
+ };
+ loadCloud();mqtt.setBufferSize(1400);mqtt.setSocketTimeout(2);
+ onboarding.journalReady.store(journal.begin());
+ mqtt.setCallback([](char* topic,byte* payload,unsigned length){
+  if(length>=1024)return;
+  if(String(topic).endsWith("/sync/ack")){JsonDocument doc;if(!deserializeJson(doc,payload,length))journal.acknowledge(doc["event_id"]|"");return;}
+  Message m={};memcpy(m.payload,payload,length);xQueueSend(incoming,&m,0);
+ });
+ uint32_t retry=0,published=0;bool timeRequested=false;
+ for(;;){
+  onboarding.tick();
+  if(onboarding.credentialsChanged){onboarding.credentialsChanged=false;mqtt.disconnect();loadCloud();}
+  onboarding.mqttConnected.store(mqtt.connected());
+  Message queued;while(xQueueReceive(outgoing,&queued,0)==pdTRUE){if(!journal.append(queued.payload))++journalDrops;}
+  if(WiFi.status()==WL_CONNECTED){
+   if(!timeRequested){configTime(0,0,"pool.ntp.org","time.cloudflare.com");timeRequested=true;}
+   if(!mqtt.connected()&&!deviceId.isEmpty()&&!ca.isEmpty()&&!host.isEmpty()&&time(nullptr)>1700000000&&int32_t(millis()-retry)>=0){
+    retry=millis()+5000+esp_random()%5000;
+    if(mqtt.connect(deviceId.c_str(),deviceId.c_str(),credential.c_str(),(prefix+"/availability").c_str(),1,true,"offline")){
+     onboarding.publishNow.store(true);mqtt.subscribe((prefix+"/commands").c_str(),1);mqtt.subscribe((prefix+"/config/desired").c_str(),1);mqtt.subscribe((prefix+"/sync/ack").c_str(),1);mqtt.publish((prefix+"/availability").c_str(),"online",true);
+     configTime(0,0,"pool.ntp.org","time.cloudflare.com");
+    }
+   }
+   if(mqtt.connected()){
+    mqtt.loop();
+    if(uint32_t(millis()-published)>=1000){
+     published=millis();String payload=journal.next();
+     if(!payload.isEmpty()){JsonDocument doc;deserializeJson(doc,payload);bool isAck=doc["command_id"].is<const char*>();mqtt.publish((prefix+(isAck?"/commands/ack":"/telemetry")).c_str(),payload.c_str(),false);}
+    }
+   }
+  }
+  vTaskDelay(pdMS_TO_TICKS(20));
+ }
+}
+// Format only a completely erased filesystem partition. Never format on corruption.
+bool mountJournal(){
+ if(LittleFS.begin(false))return true;
+ const esp_partition_t* partition=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr);
+ if(!partition)return false;
+ uint8_t block[1024];
+ for(size_t offset=0;offset<partition->size;offset+=sizeof(block)){
+  size_t count=std::min(sizeof(block),size_t(partition->size-offset));
+  if(esp_partition_read(partition,offset,block,count)!=ESP_OK)return false;
+  for(size_t i=0;i<count;++i)if(block[i]!=0xff)return false;
+ }
+ return LittleFS.begin(true);
+}
+String activeCommand;h2t::State previousState;
+struct LedgerEntry{String id,status;double expires=0;};
+LedgerEntry ledger[32];
+void loadLedger(){for(int i=0;i<32;++i){String key="cmd"+String(i);String raw=prefs.getString(key.c_str());JsonDocument d;if(!deserializeJson(d,raw)){ledger[i].id=d["id"]|"";ledger[i].status=d["status"]|"FAILED";ledger[i].expires=d["expires"]|0.0;}}}
+bool saveLedger(int index){JsonDocument d;d["id"]=ledger[index].id;d["status"]=ledger[index].status;d["expires"]=ledger[index].expires;String raw;serializeJson(d,raw);String key="cmd"+String(index);return prefs.putString(key.c_str(),raw)>0;}
+int reserveCommand(const String& id,double expires,time_t clock){
+ for(int i=0;i<32;++i)if(ledger[i].id==id)return -2;
+ for(int i=0;i<32;++i)if(ledger[i].id.isEmpty()||ledger[i].expires<double(clock)){
+  ledger[i].id=id;ledger[i].status="EXECUTING";ledger[i].expires=expires;if(!saveLedger(i))return -1;return i;
+ }
+ return -1;
+}
+void setup(){
+ // Drive safe before reading any settings or connecting to a network.
+ digitalWrite(hardware.valve,hardware.activeHigh?LOW:HIGH);pinMode(hardware.valve,OUTPUT);pinMode(hardware.button,INPUT_PULLUP);
+ Serial.begin(115200);analogReadResolution(hardware.adcBits);prefs.begin("h2t",false);mountJournal();
+ engine=new h2t::Engine(safety,valve);engine->boot(prefs.getBool("lock",false),prefs.getUInt("budget",0),prefs.isKey("budget"));
+ config.calibrated=prefs.isKey("dry_adc")&&prefs.isKey("wet_adc");config.commissioned=prefs.getBool("commissioned",false);config.offlineAuto=prefs.getBool("offline_auto",false);
+ String mode=prefs.getString("mode","DISABLED");
+ config.mode=mode=="AUTO"?h2t::Mode::Auto:mode=="SEMI_AUTO"?h2t::Mode::SemiAuto:mode=="MANUAL"?h2t::Mode::Manual:mode=="SCHEDULED"?h2t::Mode::Scheduled:h2t::Mode::Disabled;
+ engine->configure(config);
+ loadLedger();deviceId=prefs.getString("device_id");bootId=String(esp_random(),HEX)+String(esp_random(),HEX);prefix="h2t/smartgarden/v1/devices/"+deviceId;
+ incoming=xQueueCreate(8,sizeof(Message));outgoing=xQueueCreate(32,sizeof(Message));
+ esp_task_wdt_init(5,true);esp_task_wdt_add(nullptr);xTaskCreate(networkTask,"h2t-network",16384,nullptr,1,nullptr);
+ Serial.printf("H2T Smart Pot Firmware V5 hardware=%012llX; valve OFF; commissioning pending\n",ESP.getEfuseMac());
+}
+void loop(){
+ uint32_t now=millis();esp_task_wdt_reset();
+ if(digitalRead(hardware.button)==LOW&&engine->open())engine->emergency(now);
+ static uint32_t buttonSince=0;static bool buttonTriggered=false,wasSetup=false;
+ bool pressed=digitalRead(hardware.button)==LOW;
+ if(pressed){if(!buttonSince)buttonSince=now;if(!buttonTriggered&&uint32_t(now-buttonSince)>=3000){onboarding.requestSetup();buttonTriggered=true;}}
+ else {buttonSince=0;buttonTriggered=false;}
+ bool inSetup=onboarding.active.load();
+ if(inSetup&&!wasSetup){engine->stop(now);h2t::Config blocked=config;blocked.mode=h2t::Mode::Disabled;engine->configure(blocked);}
+ if(!inSetup&&wasSetup)engine->configure(config);
+ wasSetup=inSetup;
+ if(uint32_t(now-lastSample)>=1000){lastSample=now;int raw=analogRead(hardware.soilAdc),dry=prefs.getInt("dry_adc",0),wet=prefs.getInt("wet_adc",0);sensorValid=config.calibrated&&dry!=wet&&raw>0&&raw<hardware.adcMaximum;moisture=sensorValid?constrain(100.0f*(raw-dry)/(wet-dry),0.0f,100.0f):0;engine->sample(moisture,sensorValid,now);}
+ Message m;
+ if(xQueueReceive(incoming,&m,0)==pdTRUE){
+  JsonDocument doc;if(!deserializeJson(doc,m.payload)){
+   String id=doc["command_id"]|"";String kind=doc["kind"]|"";
+   if(doc["emergency_locked"].as<bool>()){engine->emergency(now);}
+
+   if(kind=="EMERGENCY_STOP"){engine->emergency(now);acknowledge(id.c_str(),"COMPLETED");}
+   else if(kind=="STOP_WATERING"){engine->stop(now);acknowledge(id.c_str(),"COMPLETED");}
+   else if(kind=="APPROVE_WATERING"||kind=="WATER_NOW"){
+    time_t clock=time(nullptr);
+    if(id.isEmpty()||clock<1700000000||doc["expires"].as<double>()<clock||id.length()>36){acknowledge(id.c_str(),"REJECTED");}
+    else if(reserveCommand(id,doc["expires"].as<double>(),clock)<0){acknowledge(id.c_str(),"REJECTED");}
+    else if(engine->start(now,kind=="APPROVE_WATERING",kind=="WATER_NOW")){activeCommand=id;acknowledge(id.c_str(),"ACKNOWLEDGED");acknowledge(id.c_str(),"EXECUTING");}
+    else acknowledge(id.c_str(),"REJECTED");
+   }
+  }
+ }
+ time_t wall=time(nullptr);
+ if(wall>1700000000){uint32_t day=uint32_t(wall/86400),previous=prefs.getUInt("budget_day",0);
+  if(previous==0)prefs.putUInt("budget_day",day);
+  else if(day>previous&&engine->newDay(true))prefs.putUInt("budget_day",day);
+ }
+ engine->tick(now,WiFi.status()==WL_CONNECTED);
+ if(!activeCommand.isEmpty()&&(engine->state()==h2t::State::Completed||engine->state()==h2t::State::Fault||engine->state()==h2t::State::Locked||engine->state()==h2t::State::Stopped)){acknowledge(activeCommand.c_str(),engine->state()==h2t::State::Completed?"COMPLETED":"FAILED");for(int i=0;i<32;++i)if(ledger[i].id==activeCommand){ledger[i].status=engine->state()==h2t::State::Completed?"COMPLETED":"FAILED";saveLedger(i);}
+ activeCommand="";}
+ if(onboarding.publishNow.exchange(false)||uint32_t(now-lastPublish)>=onboarding.telemetrySeconds.load()*1000){lastPublish=now;JsonDocument doc;doc["schema_version"]=1;doc["event_id"]=bootId+"-"+String(++sequence);doc["boot_id"]=bootId;doc["sequence"]=sequence;time_t clock=time(nullptr);doc["timestamp"]=clock>1700000000?clock:0;doc["timestamp_quality"]=clock>1700000000?"SYNCED":"UNKNOWN";doc["moisture_percent"]=moisture;doc["sensor_quality"]=sensorValid?"VALID":"INVALID";doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;queueJson(doc);}
+ delay(1);
+}

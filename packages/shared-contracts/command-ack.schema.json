@@ -1,0 +1,67 @@
+{
+  "additionalProperties": true,
+  "properties": {
+    "command_id": {
+      "maxLength": 36,
+      "minLength": 1,
+      "title": "Command Id",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ACKNOWLEDGED",
+        "EXECUTING",
+        "COMPLETED",
+        "REJECTED",
+        "FAILED"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "event_id": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Event Id"
+    },
+    "moisture_after": {
+      "anyOf": [
+        {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Moisture After"
+    },
+    "valve_commanded_state": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Valve Commanded State"
+    }
+  },
+  "required": [
+    "command_id",
+    "status"
+  ],
+  "title": "AckContract",
+  "type": "object"
+}

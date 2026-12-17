@@ -1,0 +1,188 @@
+#pragma once
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <atomic>
+#include "cloud_ca.h"
+#include "portal_page.h"
+#include "hardware_profile.h"
+#include "../../shared/irrigation_engine.h"
+
+// Owned by the network task. Only atomic flags are shared with the safety loop.
+class Onboarding {
+ Preferences store;
+ WebServer web{80};
+ DNSServer dns;
+ String hardwareId,setupPassword,factorySecret,line,cloudState="Chờ Wi-Fi";
+ uint32_t setupUntil=0,wifiRetry=0,bootstrapRetry=0;
+ bool ap=false,reconnect=false,scanStarted=false,timeStarted=false,serialOverflow=false;
+ std::atomic<bool> requested{false};
+ bool local(){return web.client().localIP()==WiFi.softAPIP();}
+ bool authorized(){
+  if(!local()||!active.load())return false;
+  if(web.hostHeader()!="192.168.4.1")return false;
+  String origin=web.header("Origin");
+  if(!origin.isEmpty()&&origin!="http://192.168.4.1")return false;
+  return web.header("X-H2T-Key")==setupPassword;
+ }
+ void reply(JsonDocument& doc){String result;serializeJson(doc,result);web.sendHeader("Cache-Control","no-store");web.send(200,"application/json",result);}
+ static String randomHex(size_t count){String result;for(size_t i=0;i<count;++i){char b[3];snprintf(b,sizeof(b),"%02x",uint8_t(esp_random()));result+=b;}return result;}
+ bool save(const char* key,const String& value){return value.isEmpty()?(!store.isKey(key)||store.remove(key)):store.putString(key,value)>0;}
+ void portal(){
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP(("H2T-Setup-"+hardwareId.substring(hardwareId.length()-6)).c_str(),setupPassword.c_str(),1,false,2);
+  dns.start(53,"*",WiFi.softAPIP());web.begin();ap=true;
+ }
+ void open(){setupUntil=millis()+600000;active.store(true);if(!ap)portal();}
+ void handleHttp(const String& method){
+  if(!authorized()){web.send(403,"application/json","{\"error\":\"Mã cài đặt hoặc cửa sổ cài đặt không hợp lệ\"}");return;}
+  JsonDocument req,res;
+  if(web.arg("plain").length()>2048||deserializeJson(req,web.arg("plain"))){web.send(400,"application/json","{\"error\":\"JSON không hợp lệ\"}");return;}
+  dispatch(method,req,res,false);reply(res);
+ }
+ void dispatch(const String& method,JsonDocument& req,JsonDocument& res,bool usb){
+  if(method=="status"){
+   res["hardware_id"]=hardwareId;res["server_url"]="https://sg.h2t.dev";
+   res["wifi"]=WiFi.status()==WL_CONNECTED?"Đã kết nối":"Chưa kết nối";
+   JsonDocument profile;deserializeJson(profile,store.getString("profile"));res["ssid"]=profile["ssid"]|"";res["cloud"]=store.getString("device_id").isEmpty()?cloudState:(mqttConnected.load()?"Đã đăng ký và kết nối MQTT":"Đã đăng ký; chờ MQTT");
+   res["code"]=store.getString("code");res["device_id"]=store.getString("device_id");
+   res["factory_ready"]=true;res["paired"]=!store.getString("device_id").isEmpty();
+   res["setup_active"]=active.load();res["telemetry_seconds"]=telemetrySeconds.load();
+   res["mqtt"]=mqttConnected.load();res["label"]=profile["label"]|"H2T Smart Pot";
+   res["journal_ready"]=journalReady.load();res["firmware"]="H2T V5 · " H2T_CHIP_FAMILY;res["board_id"]=H2T_PROFILE_ID;res["setup_pin"]=H2T_SETUP_PIN;res["soil_pin"]=H2T_SOIL_ADC;res["valve_pin"]=H2T_VALVE_PIN;
+   if(usb&&active.load()){res["setup_ssid"]="H2T-Setup-"+hardwareId.substring(hardwareId.length()-6);res["setup_password"]=setupPassword;}
+   return;
+  }
+  if(!active.load()){res["error"]="Giữ nút cài đặt GPIO"+String(H2T_SETUP_PIN)+" trong 3 giây để mở cửa sổ cài đặt";return;}
+  if(method=="factory_identity"&&usb){res["hardware_id"]=hardwareId;res["factory_secret"]=factorySecret;return;}
+  if(method=="commission"&&usb){
+   if(digitalRead(H2T_SETUP_PIN)!=LOW){res["error"]="Giữ nút vật lý GPIO"+String(H2T_SETUP_PIN)+" khi commissioning";return;}
+   int dry=req["dry_adc"]|-1,wet=req["wet_adc"]|-1;
+   String mode=req["mode"]|"DISABLED";
+   if(dry<=0||dry>=4095||wet<=0||wet>=4095||abs(dry-wet)<100||(mode!="DISABLED"&&mode!="MANUAL"&&mode!="SEMI_AUTO"&&mode!="AUTO"&&mode!="SCHEDULED")){res["error"]="Thông số hiệu chuẩn hoặc chế độ không hợp lệ";return;}
+   Preferences calibration;calibration.begin("h2t",false);
+   // Mark uncommissioned first; interrupted writes cannot enable an incomplete profile.
+   bool ok=calibration.putBool("commissioned",false)>0;
+   ok=ok&&calibration.putInt("dry_adc",dry)>0&&calibration.putInt("wet_adc",wet)>0&&calibration.putString("mode",mode)>0;
+   ok=ok&&calibration.putBool("offline_auto",req["offline_auto_enabled"].as<bool>())>0;
+   if(!calibration.isKey("budget")){
+    time_t clock=time(nullptr);ok=ok&&calibration.putUInt("budget",clock>1700000000?0:h2t::Config{}.dailyBudgetMs)>0;
+    if(clock>1700000000)ok=ok&&calibration.putUInt("budget_day",uint32_t(clock/86400))>0;
+   }
+   ok=ok&&calibration.putBool("commissioned",true)>0;calibration.end();
+   if(ok){res["saved"]=true;res["reboot_required"]=true;}else res["error"]="Không lưu được commissioning";
+   return;
+  }
+  if(method=="scan"){
+   int n=WiFi.scanComplete();
+   if(!scanStarted||n==WIFI_SCAN_FAILED){WiFi.scanNetworks(true);scanStarted=true;res["pending"]=true;return;}
+   if(n==WIFI_SCAN_RUNNING){res["pending"]=true;return;}
+   auto networks=res["networks"].to<JsonArray>();
+   for(int i=0;i<n&&i<25;++i){auto row=networks.add<JsonObject>();row["ssid"]=WiFi.SSID(i);row["rssi"]=WiFi.RSSI(i);}
+   WiFi.scanDelete();scanStarted=false;return;
+  }
+  if(method!="configure"){res["error"]="Lệnh không hỗ trợ";return;}
+  String ssid=req["ssid"]|"",password=req["wifi_pass"]|"",ticket=req["pairing_token"]|"",label=req["label"]|"H2T Smart Pot";
+  int interval=req["telemetry_seconds"]|60;
+  if(ssid.isEmpty()||ssid.length()>32||password.length()>63||(!password.isEmpty()&&password.length()<8)||label.length()>40||interval<10||interval>3600||(!ticket.isEmpty()&&(ticket.length()<40||ticket.length()>64))){res["error"]="Kiểm tra SSID, mật khẩu (trống hoặc 8–63 ký tự), mã ghép và chu kỳ 10–3600 giây";return;}
+  if(!ticket.isEmpty()&&!store.getString("device_id").isEmpty()){res["error"]="Thiết bị đã ghép. Để trống mã khi đổi Wi-Fi";return;}
+  // A single NVS document commits the Wi-Fi profile atomically.
+  JsonDocument profile;profile["ssid"]=ssid;profile["wifi_pass"]=password;profile["label"]=label;profile["telemetry_seconds"]=interval;
+  String raw;serializeJson(profile,raw);
+  if((!ticket.isEmpty()&&!save("ticket",ticket))||!save("profile",raw)){res["error"]="Không lưu được NVS";return;}
+  telemetrySeconds.store(interval);reconnect=true;res["saved"]=true;
+ }
+ void serial(){
+  // Bound work per iteration and discard oversized lines in their entirety.
+  for(int i=0;i<512&&Serial.available();++i){char c=Serial.read();
+   if(c!='\n'){if(line.length()<2048&&!serialOverflow)line+=c;else serialOverflow=true;continue;}
+   JsonDocument req,res;auto err=deserializeJson(req,line);line="";
+   if(serialOverflow){serialOverflow=false;continue;}
+   if(err||!req["id"].is<int>()||!req["method"].is<const char*>())continue;
+   int id=req["id"];dispatch(req["method"].as<String>(),req,res,true);
+   res["id"]=id;res["protocol"]="h2t-setup-v1";serializeJson(res,Serial);Serial.println();
+  }
+ }
+ void connectWifi(){
+  JsonDocument profile;deserializeJson(profile,store.getString("profile"));
+  String ssid=profile["ssid"]|"",password=profile["wifi_pass"]|"";
+  if(ssid.isEmpty())return;
+  WiFi.disconnect();WiFi.begin(ssid.c_str(),password.c_str());wifiRetry=millis()+30000;
+ }
+ void bootstrap(){
+  String ticket=store.getString("ticket");
+  if(ticket.isEmpty()||!store.getString("device_id").isEmpty())return;
+  bootstrapRetry=millis()+15000;
+  if(time(nullptr)<1700000000){cloudState="Chờ đồng bộ giờ để xác minh TLS";return;}
+  WiFiClientSecure client;client.setCACert(H2T_CLOUD_CA);client.setTimeout(5);
+  HTTPClient http;http.useHTTP10(true);http.setConnectTimeout(5000);http.setTimeout(5000);
+  if(!http.begin(client,"https://sg.h2t.dev/api/v1/provisioning/bootstrap")){cloudState="Không khởi tạo được HTTPS";return;}
+  http.addHeader("Content-Type","application/json");
+  JsonDocument body;body["hardware_id"]=hardwareId;body["factory_secret"]=factorySecret;body["pairing_token"]=ticket;String raw;serializeJson(body,raw);
+  int code=http.POST(raw);
+  if(code==200){
+   if(http.getSize()>12288){cloudState="Phản hồi server quá lớn";http.end();return;}
+   JsonDocument result;auto error=deserializeJson(result,http.getStream());
+   String id=result["device_id"]|"",credential=result["mqtt_pass"]|"",host=result["mqtt_host"]|"",ca=result["ca"]|"";
+   if(error||id.length()!=36||credential.length()<32||host.isEmpty()||ca.indexOf("-----BEGIN CERTIFICATE-----")<0){cloudState="Phản hồi server không hợp lệ";}
+   else {
+    // Commit credentials together; a lost HTTPS response can retry the same ticket.
+    String receipt;serializeJson(result,receipt);
+    if(save("cloud",receipt)){save("device_id",id);save("code",result["code"]|"");store.remove("ticket");cloudState="Đã đăng ký; chờ MQTT";credentialsChanged=true;}
+    else cloudState="Không lưu được định danh";
+   }
+  }else {cloudState=code==409?"Mã hết hạn hoặc thiết bị đã có chủ; cấp mã mới trên web":code==403?"Định danh chưa được đăng ký hoặc quyền đã bị thu hồi":"Chưa kết nối server (HTTPS "+String(code)+")";}
+  http.end();
+ }
+public:
+ std::atomic<bool> active{false},mqttConnected{false},journalReady{false},publishNow{false};
+ std::atomic<uint32_t> telemetrySeconds{60};
+ bool credentialsChanged=false;
+ void requestSetup(){requested.store(true);}
+ String cloud(){return store.getString("cloud");}
+ void begin(){
+  // Start the RF entropy source before generating per-device secrets.
+  WiFi.mode(WIFI_STA);
+  store.begin("h2t-net",false);hardwareId=String(H2T_HARDWARE_PREFIX)+"-";char mac[13];snprintf(mac,sizeof(mac),"%012llX",ESP.getEfuseMac());hardwareId+=mac;
+  setupPassword=store.getString("setup_pass");if(setupPassword.length()<16){setupPassword=randomHex(8);save("setup_pass",setupPassword);}
+  factorySecret=store.getString("factory_secret");if(factorySecret.length()!=64){factorySecret=randomHex(32);save("factory_secret",factorySecret);}
+  // Migrate existing USB-provisioned installations without losing Wi-Fi or MQTT settings.
+  Preferences legacy;legacy.begin("h2t",true);
+  if(store.getString("profile").isEmpty()&&!legacy.getString("ssid").isEmpty()){
+   JsonDocument profile;profile["ssid"]=legacy.getString("ssid");profile["wifi_pass"]=legacy.getString("wifi_pass");profile["label"]="H2T Smart Pot";profile["telemetry_seconds"]=60;
+   String raw;serializeJson(profile,raw);save("profile",raw);
+  }
+  if(store.getString("cloud").isEmpty()&&!legacy.getString("device_id").isEmpty()){
+   JsonDocument cloud;for(const char* key:{"device_id","mqtt_host","mqtt_pass","ca"})cloud[key]=legacy.getString(key);cloud["mqtt_port"]=legacy.getUInt("mqtt_port",8883);
+   String raw;serializeJson(cloud,raw);save("cloud",raw);
+  }
+  legacy.end();
+  // Resume an atomic credential commit interrupted before auxiliary fields were written.
+  JsonDocument receipt;if(!deserializeJson(receipt,cloud())&&receipt["device_id"].is<const char*>()){save("device_id",receipt["device_id"].as<String>());save("code",receipt["code"]|"");store.remove("ticket");}
+  JsonDocument profile;if(!deserializeJson(profile,store.getString("profile")))telemetrySeconds.store(profile["telemetry_seconds"]|60);
+  WiFi.mode(WIFI_STA);
+  const char* headers[]={"X-H2T-Key","Origin"};web.collectHeaders(headers,2);
+  web.on("/",HTTP_GET,[this](){if(!local()||!active.load()){web.send(403);return;}web.sendHeader("Cache-Control","no-store");web.sendHeader("Content-Security-Policy","default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'");web.send_P(200,"text/html; charset=utf-8",H2T_PORTAL);});
+  for(const char* method:{"status","scan","configure"}){String name=method;web.on(("/api/"+name).c_str(),HTTP_POST,[this,name](){handleHttp(name);});}
+  web.onNotFound([this](){if(!local()){web.send(403);return;}web.sendHeader("Location","http://192.168.4.1/");web.send(302,"text/plain","");});
+  if(store.getString("profile").isEmpty()||store.getString("device_id").isEmpty())open();
+  connectWifi();
+ }
+ void tick(){
+  if(requested.exchange(false))open();
+  serial();
+  if(active.load()&&int32_t(millis()-setupUntil)>=0){active.store(false);dns.stop();web.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);ap=false;}
+  if(ap){dns.processNextRequest();web.handleClient();}
+  if(reconnect){reconnect=false;connectWifi();}
+  if(WiFi.status()!=WL_CONNECTED&&int32_t(millis()-wifiRetry)>=0)connectWifi();
+  if(WiFi.status()==WL_CONNECTED){
+   if(!timeStarted){configTime(0,0,"pool.ntp.org","time.cloudflare.com");timeStarted=true;}
+   if(int32_t(millis()-bootstrapRetry)>=0)bootstrap();
+  }
+ }
+};

@@ -1,0 +1,24 @@
+from typing import Literal
+from pydantic import BaseModel, Field, ConfigDict
+
+
+class TelemetryContract(BaseModel):
+    model_config = ConfigDict(extra="allow", allow_inf_nan=False)
+    schema_version: Literal[1]
+    event_id: str = Field(min_length=1, max_length=80)
+    boot_id: str = Field(min_length=1, max_length=80)
+    sequence: int = Field(ge=0)
+    timestamp: float = Field(ge=0)
+    timestamp_quality: Literal["SYNCED", "ESTIMATED", "UNKNOWN"]
+    moisture_percent: float = Field(ge=0, le=100)
+    sensor_quality: Literal["VALID", "INVALID", "UNKNOWN", "STALE"]
+    valve_commanded_state: bool = False
+
+
+class AckContract(BaseModel):
+    model_config = ConfigDict(extra="allow", allow_inf_nan=False)
+    command_id: str = Field(min_length=1, max_length=36)
+    status: Literal["ACKNOWLEDGED", "EXECUTING", "COMPLETED", "REJECTED", "FAILED"]
+    event_id: str | None = Field(default=None, max_length=80)
+    moisture_after: float | None = Field(default=None, ge=0, le=100)
+    valve_commanded_state: bool | None = None

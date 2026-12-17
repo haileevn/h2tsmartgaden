@@ -1,0 +1,8 @@
+{
+  "brand": "H2T",
+  "profile": "esp32-c3-super-mini-reference-unverified",
+  "hardware_verified": false,
+  "gpio": {"soil_adc": 0, "valve": 3, "physical_button": 4, "optional_flow": 5, "optional_leak": 6, "optional_sensor_power": 7},
+  "valve_default": "OFF",
+  "note": "Mapping from the V5 requirement. Verify actual board, voltage, boot pins and component datasheets before wiring."
+}

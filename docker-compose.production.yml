@@ -1,0 +1,29 @@
+# Local validation only until domain, trusted broker certificate and secrets are configured.
+services:
+  api:
+    ports: !reset []
+    environment:
+      COOKIE_SECURE: "true"
+      WEB_ORIGIN: https://${H2T_DOMAIN:-sg.h2t.dev}
+      ALLOW_SIMULATOR_CLAIM: "false"
+  web:
+    ports: !reset []
+  mosquitto:
+    ports: !override ["127.0.0.1:8883:8883"]
+    volumes:
+      - ./infrastructure/mosquitto/mosquitto.production.conf:/mosquitto/config/mosquitto.conf:ro
+  caddy:
+    image: caddy:2.9.1-alpine
+    profiles: [production]
+    environment:
+      H2T_DOMAIN: ${H2T_DOMAIN:-sg.h2t.dev}
+    ports: ["127.0.0.1:443:443", "127.0.0.1:80:80"]
+    volumes:
+      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [internal]
+    restart: unless-stopped
+volumes:
+  caddy-data:
+  caddy-config:

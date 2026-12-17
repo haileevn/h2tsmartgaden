@@ -1,0 +1,16 @@
+.git
+.venv
+.env
+**/node_modules
+**/.next
+**/.pio
+**/__pycache__
+**/test-results
+backups
+infrastructure/mosquitto/certs
+.env.*
+!.env.example
+!.env.coolify.example
+**/*.key
+**/*.p12
+**/*.pfx

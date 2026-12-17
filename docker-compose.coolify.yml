@@ -1,0 +1,161 @@
+# Standalone Compose for Coolify. Assign HTTPS domain to web:3000 in Coolify.
+# No .env file is mounted; enter variables in Coolify's environment editor.
+x-database: &database
+  DATABASE_URL: postgresql+psycopg://h2t_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@postgres:5432/h2t
+  MIGRATION_DATABASE_URL: postgresql+psycopg://h2t:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/h2t
+  WORKER_DATABASE_URL: postgresql+psycopg://h2t_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/h2t
+  PLATFORM_DATABASE_URL: postgresql+psycopg://h2t_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/h2t
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+  WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
+x-runtime: &runtime
+  <<: *database
+  CREDENTIAL_KEY: ${CREDENTIAL_KEY:?Set CREDENTIAL_KEY}
+  COOKIE_SECURE: "true"
+  WEB_ORIGIN: https://${H2T_DOMAIN:-sg.h2t.dev}
+  ALLOW_SIMULATOR_CLAIM: "false"
+  REDIS_URL: redis://redis:6379/0
+  MQTT_WORKER_USER: h2t-worker
+  MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:?Set MQTT_WORKER_PASSWORD}
+  MQTT_HOST: mosquitto
+  MQTT_PORT: "8883"
+  MQTT_CA: /certs/ca.crt
+  DEVICE_MQTT_HOST: ${H2T_DOMAIN:-sg.h2t.dev}
+  DEVICE_MQTT_PORT: "8883"
+  DEVICE_MQTT_CA: /certs/ca.crt
+x-api: &api
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+  environment: *runtime
+  restart: unless-stopped
+  networks: [h2t]
+  volumes: [mqtt-certs:/certs:ro]
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    environment:
+      POSTGRES_DB: h2t
+      POSTGRES_USER: h2t
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes: [postgres:/var/lib/postgresql/data]
+    networks: [h2t]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U h2t -d h2t"]
+      interval: 5s
+      retries: 30
+  redis:
+    image: redis:7.4.3-alpine
+    command: [redis-server, --appendonly, "yes"]
+    volumes: [redis:/data]
+    networks: [h2t]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      retries: 20
+  migrate:
+    <<: *api
+    command: [python, -m, h2t.migrate]
+    environment:
+      <<: *runtime
+      DATABASE_URL: postgresql+psycopg://h2t:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/h2t
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+  mqtt-tls-init:
+    <<: *api
+    user: root
+    command: [python, /app/scripts/init_mqtt_tls.py]
+    environment:
+      MQTT_PUBLIC_HOST: ${H2T_DOMAIN:-sg.h2t.dev}
+    volumes: [mqtt-certs:/certs]
+    restart: "no"
+  mqtt-auth:
+    <<: *api
+    user: root
+    command: [python, /app/scripts/mqtt_credentials.py]
+    environment:
+      <<: *runtime
+      DATABASE_URL: postgresql+psycopg://h2t_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/h2t
+    volumes: [mqtt-auth:/auth]
+    restart: "no"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      mqtt-tls-init: {condition: service_completed_successfully}
+  mosquitto:
+    image: eclipse-mosquitto:2.0.21
+    # Set MQTT_BIND_ADDRESS=0.0.0.0 in Coolify for ESP32 access; firewall only TLS8883.
+    ports: ["${MQTT_BIND_ADDRESS:-127.0.0.1}:8883:8883"]
+    volumes:
+      - ./infrastructure/mosquitto/mosquitto.production.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt-auth:/mosquitto/auth:ro
+      - mqtt-certs:/mosquitto/certs:ro
+      - mqtt-data:/mosquitto/data
+    networks: [h2t]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, "pidof mosquitto >/dev/null && test -s /mosquitto/auth/passwd"]
+      interval: 5s
+      retries: 20
+    depends_on:
+      mqtt-auth: {condition: service_completed_successfully}
+  mqtt-auth-sync:
+    <<: *api
+    user: root
+    pid: service:mosquitto
+    command: [python, /app/scripts/mqtt_credentials.py]
+    environment:
+      <<: *runtime
+      DATABASE_URL: postgresql+psycopg://h2t_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/h2t
+      MQTT_AUTH_WATCH: "true"
+    volumes: [mqtt-auth:/auth]
+    depends_on:
+      mosquitto: {condition: service_healthy}
+  api:
+    <<: *api
+    expose: ["8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      mqtt-tls-init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      retries: 20
+  worker:
+    <<: *api
+    command: [python, /app/worker/main.py]
+    environment:
+      <<: *runtime
+      DATABASE_URL: postgresql+psycopg://h2t_worker:${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}@postgres:5432/h2t
+    depends_on:
+      api: {condition: service_healthy}
+      mosquitto: {condition: service_healthy}
+  web:
+    build:
+      context: ./apps/web
+      args:
+        API_INTERNAL_URL: http://api:8000
+    expose: ["3000"]
+    environment:
+      API_INTERNAL_URL: http://api:8000
+    networks: [h2t]
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      retries: 20
+networks:
+  h2t:
+volumes:
+  postgres:
+  redis:
+  mqtt-auth:
+  mqtt-certs:
+  mqtt-data:
