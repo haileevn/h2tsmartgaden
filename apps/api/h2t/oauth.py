@@ -273,3 +273,35 @@ async def apple_callback(
             "name": claims.get("email", "Apple user").split("@")[0],
         },
     )
+
+
+@router.post("/apple/notifications")
+async def apple_notifications(request: Request):
+    """Receive Apple account lifecycle events; never trusts unsigned JSON."""
+    body = await request.json()
+    signed = body.get("signedPayload") if isinstance(body, dict) else None
+    if not signed:
+        raise HTTPException(400, "Thiếu signedPayload")
+    async with httpx.AsyncClient(timeout=10) as client:
+        keys = (await client.get("https://appleid.apple.com/auth/keys")).json()
+    claims = jwt.decode(
+        signed,
+        keys,
+        algorithms=["RS256"],
+        issuer="https://appleid.apple.com",
+        options={"verify_aud": False},
+    )
+    event = str(claims.get("events", {}).get("type", ""))
+    sub = str(claims.get("events", {}).get("sub", ""))
+    if event in ("CONSENT_REVOKED", "ACCOUNT_DELETE") and sub:
+        with transaction() as db:
+            identity = db.scalar(
+                select(OAuthIdentity).where(
+                    OAuthIdentity.provider == "apple", OAuthIdentity.subject == sub
+                )
+            )
+            if identity:
+                settings = db.get(AccountSettings, identity.user_id)
+                if settings:
+                    settings.status = "DELETION_PENDING"
+    return {"received": True}

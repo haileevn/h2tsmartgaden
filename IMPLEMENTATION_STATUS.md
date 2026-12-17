@@ -133,3 +133,5 @@ Kiểm tra HTTP công khai hiện root/API đều503 từ proxy Caddy/Coolify, D
 Đã thêm migration0006 cho OAuthIdentity/OAuthState; backend có OIDC Google và Apple với state một lần, expiry10phút, callback redirect allowlist từ env, Google email_verified, Apple ID token verify JWKS/issuer/audience, Secure session cookie và liên kết subject provider. Provider mặc định tắt. Đăng ký local bắt buộc confirm_password ở Pydantic và giao diện. OAuth user nhận tenant riêng, mật khẩu ngẫu nhiên không dùng để đăng nhập local.
 
 Coolify env example/docs có callback URL Google/Apple và hướng dẫn console/key/secret. Không đưa client secret, Apple .p8 hoặc CREDENTIAL_KEY vào GitHub. Đã chạy63 Pytest, Ruff và TypeScript; cần build/deploy migration0006 trước khi bật provider.
+
+Apple server-to-server notification endpoint: `/api/v1/auth/oauth/apple/notifications`, verify signedPayload via Apple JWKS and mark affected Apple identity DELETION_PENDING for consent/account deletion events. Callback login remains `/apple/callback`.

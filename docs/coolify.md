@@ -130,3 +130,11 @@ OAUTH_APPLE_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY
 Apple gửi callback bằng `form_post`; domain phải HTTPS và Return URL phải khớp tuyệt đối. Apple chỉ trả email/name đầy đủ lần đầu; hệ thống lưu subject Apple và dùng subject cho các lần sau. Không tự gộp tài khoản theo email nếu provider không xác thực email.
 
 Sau khi nhập biến: Save → Redeploy → kiểm tra nút Google/Apple. Tắt provider bằng `OAUTH_*_ENABLED=false` trước khi đổi credentials. Giữ `CREDENTIAL_KEY` và database volumes.
+
+Apple **Server-to-Server Notification Endpoint** nhập:
+
+```text
+https://sg.h2t.dev/api/v1/auth/oauth/apple/notifications
+```
+
+Endpoint nhận `signedPayload`, xác minh chữ ký bằng Apple JWKS và chỉ đánh dấu tài khoản Apple `DELETION_PENDING` khi nhận `CONSENT_REVOKED` hoặc `ACCOUNT_DELETE`. Không nhập URL callback đăng nhập ở ô này; callback đăng nhập vẫn là `/api/v1/auth/oauth/apple/callback`. TLS của `sg.h2t.dev` phải hợp lệ, tối thiểu TLS1.2.
