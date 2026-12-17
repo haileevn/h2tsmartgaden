@@ -5,15 +5,15 @@ import os
 import secrets
 import time
 import urllib.parse
-from datetime import datetime, timedelta, timezone
 import httpx
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from jose import jwk, jwt
 from jose.exceptions import JWTError
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy import select
-from .db import transaction
+from .db import scope, transaction
 from .models import (
     User,
     Tenant,
@@ -117,59 +117,104 @@ def start(provider: str, request: Request, next: str = "/"):
     )
 
 
-async def exchange(provider, code, redirect):
+async def exchange(provider, code, redirect, *, client_secret=None):
     c = cfg(provider)
     data = {
         "client_id": c["client_id"],
-        "client_secret": c["client_secret"],
+        "client_secret": client_secret
+        if client_secret is not None
+        else c["client_secret"],
         "code": code,
         "grant_type": "authorization_code",
         "redirect_uri": redirect,
     }
-    async with httpx.AsyncClient(timeout=10) as client:
-        r = await client.post(
-            "https://oauth2.googleapis.com/token"
-            if provider == "google"
-            else "https://appleid.apple.com/auth/token",
-            data=data,
+    endpoint = (
+        "https://oauth2.googleapis.com/token"
+        if provider == "google"
+        else "https://appleid.apple.com/auth/token"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(endpoint, data=data)
+            response.raise_for_status()
+            result = response.json()
+        if not isinstance(result, dict):
+            raise ValueError("Invalid provider response")
+        return result
+    except httpx.HTTPStatusError as exc:
+        # Never log authorization codes, token bodies or client secrets.
+        logger.warning(
+            "OAuth exchange rejected: provider=%s status=%s",
+            provider,
+            exc.response.status_code,
         )
-        r.raise_for_status()
-        return r.json()
+        raise HTTPException(
+            502,
+            "Nhà cung cấp từ chối mã đăng nhập. Hãy bắt đầu đăng nhập lại; nếu vẫn lỗi, kiểm tra Client ID, Team ID, Key ID và Return URL.",
+        ) from None
+    except (httpx.RequestError, ValueError):
+        logger.warning("OAuth exchange unavailable: provider=%s", provider)
+        raise HTTPException(
+            502, "Không kết nối được dịch vụ đăng nhập. Hãy thử lại sau."
+        ) from None
 
 
 def apple_secret():
-    c = cfg("apple")
-    key = (os.getenv("OAUTH_APPLE_PRIVATE_KEY") or "").replace("\\n", "\n")
-    if not key:
-        raise HTTPException(503, "Thiếu OAUTH_APPLE_PRIVATE_KEY")
-    private = serialization.load_pem_private_key(key.encode(), password=None)
-    return (
-        jwt.encode(
-            {
-                "iss": c["client_id"].split(".")[0],
-                "iat": datetime.now(timezone.utc),
-                "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
-                "aud": "https://appleid.apple.com",
-                "sub": c["client_id"],
-            },
-            {"kty": "EC", "crv": "P-256", "x": "", "y": "", "d": ""},
-            algorithm="ES256",
-            headers={"kid": os.getenv("OAUTH_APPLE_KEY_ID")},
-        )
-        if False
-        else jwt.encode(
-            {
-                "iss": os.getenv("OAUTH_APPLE_TEAM_ID"),
-                "iat": datetime.now(timezone.utc),
-                "exp": datetime.now(timezone.utc) + timedelta(days=150),
-                "aud": "https://appleid.apple.com",
-                "sub": c["client_id"],
-            },
-            private,
-            algorithm="ES256",
-            headers={"kid": os.getenv("OAUTH_APPLE_KEY_ID")},
-        )
+    required = (
+        "OAUTH_APPLE_CLIENT_ID",
+        "OAUTH_APPLE_TEAM_ID",
+        "OAUTH_APPLE_KEY_ID",
+        "OAUTH_APPLE_PRIVATE_KEY",
     )
+    missing = [name for name in required if not os.getenv(name, "").strip()]
+    if missing:
+        raise HTTPException(503, "Thiếu cấu hình Apple: " + ", ".join(missing))
+    key = os.environ["OAUTH_APPLE_PRIVATE_KEY"].strip().replace("\\n", "\n")
+    # Coolify multiline editors and single-line env values are both supported.
+    if len(key) >= 2 and key[0] == key[-1] and key[0] in ("'", '"'):
+        key = key[1:-1].strip()
+    try:
+        private = serialization.load_pem_private_key(key.encode(), password=None)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            503,
+            "OAUTH_APPLE_PRIVATE_KEY không phải private key PEM hợp lệ. Dùng đầy đủ nội dung file .p8, gồm BEGIN/END PRIVATE KEY.",
+        ) from None
+    if not isinstance(private, ec.EllipticCurvePrivateKey) or not isinstance(
+        private.curve, ec.SECP256R1
+    ):
+        raise HTTPException(
+            503, "Apple yêu cầu private key EC P-256 từ file .p8 Sign in with Apple."
+        )
+    now = int(time.time())
+    return jwt.encode(
+        {
+            "iss": os.environ["OAUTH_APPLE_TEAM_ID"].strip(),
+            "iat": now,
+            "exp": now + 300,
+            "aud": "https://appleid.apple.com",
+            "sub": os.environ["OAUTH_APPLE_CLIENT_ID"].strip(),
+        },
+        key,
+        algorithm="ES256",
+        headers={"kid": os.environ["OAUTH_APPLE_KEY_ID"].strip()},
+    )
+
+
+async def apple_keys():
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get("https://appleid.apple.com/auth/keys")
+            response.raise_for_status()
+            result = response.json()
+        if not isinstance(result, dict) or not isinstance(result.get("keys"), list):
+            raise ValueError("Invalid Apple key set")
+        return result
+    except (httpx.HTTPError, ValueError):
+        logger.warning("Apple signing keys unavailable")
+        raise HTTPException(
+            502, "Chưa tải được khóa xác minh Apple. Hãy thử đăng nhập lại sau."
+        ) from None
 
 
 async def finish(provider, request, code, state, userinfo):
@@ -224,6 +269,7 @@ async def finish(provider, request, code, state, userinfo):
                 db.add(AccountSettings(user_id=uid))
                 plan = db.scalar(select(Plan).where(Plan.name == "FREE"))
                 if plan:
+                    scope(db, tenant.id)
                     db.add(Subscription(tenant_id=tenant.id, plan_id=plan.id))
             db.add(
                 OAuthIdentity(
@@ -272,29 +318,38 @@ async def google_callback(request: Request, code: str, state: str):
 async def apple_callback(
     request: Request, code: str = Form(...), state: str = Form(...)
 ):
-    # Apple signs the ID token. Verify issuer, audience and signature against Apple's rotating JWKS.
-    try:
-        os.environ["OAUTH_APPLE_CLIENT_SECRET"] = apple_secret()
-        c = await exchange("apple", code, callback_url(request, "apple"))
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception("Apple OAuth token exchange failed")
-        raise HTTPException(
-            502,
-            "Không thể hoàn tất đăng nhập Apple; kiểm tra Client ID, Team ID, Key ID và private key",
-        ) from exc
-    async with httpx.AsyncClient(timeout=10) as client:
-        keys = (await client.get("https://appleid.apple.com/auth/keys")).json()
+    # Validate a one-use state before signing or sending the authorization code.
+    if not cfg("apple")["enabled"]:
+        raise HTTPException(404, "Nhà cung cấp đăng nhập chưa được bật")
+    raw = state.split(".", 1)[0]
+    with transaction() as db:
+        row = db.scalar(
+            select(OAuthState).where(
+                OAuthState.token_hash == digest(raw),
+                OAuthState.provider == "apple",
+                OAuthState.used.is_(False),
+                OAuthState.expires > time.time(),
+            )
+        )
+        if not row:
+            raise HTTPException(
+                400,
+                "Phiên đăng nhập Apple hết hạn hoặc đã dùng. Hãy bấm nút Apple trên trang đăng nhập để bắt đầu lại.",
+            )
+        redirect = row.redirect_uri
+    secret = apple_secret()
+    result = await exchange("apple", code, redirect, client_secret=secret)
+    keys = await apple_keys()
     try:
         claims = verify_apple_token(
-            c["id_token"], keys, audience=cfg("apple")["client_id"]
+            result["id_token"], keys, audience=cfg("apple")["client_id"]
         )
-    except (JWTError, ValueError) as exc:
-        logger.exception("Apple ID token verification failed")
+    except (JWTError, KeyError, TypeError, ValueError):
+        logger.warning("Apple ID token verification rejected")
         raise HTTPException(
-            502, "Không xác minh được phản hồi đăng nhập Apple"
-        ) from exc
+            502,
+            "Không xác minh được phản hồi đăng nhập Apple. Kiểm tra Services ID và bắt đầu đăng nhập lại.",
+        ) from None
     return await finish(
         "apple",
         request,
@@ -303,8 +358,8 @@ async def apple_callback(
         {
             "sub": claims.get("sub"),
             "email": claims.get("email"),
-            "email_verified": claims.get("email_verified", True),
-            "name": claims.get("email", "Apple user").split("@")[0],
+            "email_verified": claims.get("email_verified"),
+            "name": (claims.get("email") or "Apple user").split("@")[0],
         },
     )
 
@@ -316,8 +371,7 @@ async def apple_notifications(request: Request):
     signed = body.get("signedPayload") if isinstance(body, dict) else None
     if not signed:
         raise HTTPException(400, "Thiếu signedPayload")
-    async with httpx.AsyncClient(timeout=10) as client:
-        keys = (await client.get("https://appleid.apple.com/auth/keys")).json()
+    keys = await apple_keys()
     try:
         claims = verify_apple_token(signed, keys)
     except (JWTError, ValueError) as exc:
