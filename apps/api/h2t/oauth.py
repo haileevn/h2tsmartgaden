@@ -31,7 +31,7 @@ router = APIRouter(prefix="/api/v1/auth/oauth")
 logger = logging.getLogger(__name__)
 
 
-def verify_apple_token(raw_token, key_set, *, audience=None):
+def verify_apple_token(raw_token, key_set, *, audience=None, access_token=None):
     header = jwt.get_unverified_header(raw_token)
     selected = next(
         (key for key in key_set.get("keys", []) if key.get("kid") == header.get("kid")),
@@ -47,6 +47,7 @@ def verify_apple_token(raw_token, key_set, *, audience=None):
         algorithms=["RS256"],
         audience=audience,
         issuer="https://appleid.apple.com",
+        access_token=access_token,
         options=options,
     )
 
@@ -342,7 +343,10 @@ async def apple_callback(
     keys = await apple_keys()
     try:
         claims = verify_apple_token(
-            result["id_token"], keys, audience=cfg("apple")["client_id"]
+            result["id_token"],
+            keys,
+            audience=cfg("apple")["client_id"],
+            access_token=result.get("access_token"),
         )
     except (JWTError, KeyError, TypeError, ValueError):
         logger.warning("Apple ID token verification rejected")

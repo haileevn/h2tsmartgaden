@@ -137,3 +137,9 @@ Coolify env example/docs có callback URL Google/Apple và hướng dẫn consol
 Apple server-to-server notification endpoint: `/api/v1/auth/oauth/apple/notifications`, verify signedPayload via Apple JWKS and mark affected Apple identity DELETION_PENDING for consent/account deletion events. Callback login remains `/apple/callback`.
 
 Apple form_post callback từng bị middleware Origin/CSRF chặn. Đã miễn browser-Origin check riêng namespace /api/v1/auth/oauth/, nơi callback/webhook dùng state hoặc signedPayload; giữ Origin check cho API khác. Đã qua32test OAuth/tenancy.
+
+## Apple callback: lỗi at_hash từ log production (2026-12-17)
+
+Log người dùng xác nhận `JWTClaimsError: No access_token provided to compare against at_hash claim.` Callback truyền access_token từ token response trực tiếp vào bước xác minh ID token; giữ kiểm tra at_hash, chữ ký, issuer và audience. Không lưu hoặc log access token. Kiểm thử dùng khóa sinh riêng, token có at_hash hợp lệ tạo session; thiếu/sai access token trả502 và không tạo user/session; token không có claim tùy chọn at_hash vẫn hợp lệ.
+
+Bản sửa đi kèm tenant scope trước khi tạo FREE subscription, chọn JWKS theo kid và chẩn đoán cấu hình .p8/ES256 không lộ secrets. Lượt trước đạt75Pytest, Ruff và TypeScript. Lượt kiểm tra riêng sau sửa at_hash đạt18test OAuth; chưa xác minh đăng nhập Apple thật trên sg.h2t.dev, người dùng tự redeploy Coolify.

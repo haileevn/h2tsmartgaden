@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import time
 from urllib.parse import parse_qs, urlparse
 import pytest
@@ -65,7 +66,13 @@ def apple(monkeypatch):
         "exp": int(time.time()) + 300,
         "email": "apple-callback@example.test",
         "email_verified": "true",
+        "at_hash": base64.urlsafe_b64encode(
+            hashlib.sha256(b"test-apple-access-token").digest()[:16]
+        )
+        .rstrip(b"=")
+        .decode(),
     }
+    token_response = {"access_token": "test-apple-access-token"}
 
     async def fake_exchange(provider, code, redirect, **kwargs):
         assert provider == "apple"
@@ -76,12 +83,13 @@ def apple(monkeypatch):
             serialization.NoEncryption(),
         )
         return {
+            **token_response,
             "id_token": jwt.encode(
                 claims,
                 private,
                 algorithm="RS256",
                 headers={"kid": "apple-test-signing-key"},
-            )
+            ),
         }
 
     async def fake_keys():
@@ -91,7 +99,13 @@ def apple(monkeypatch):
     monkeypatch.setattr(oauth, "apple_keys", fake_keys)
     with transaction() as db:
         db.add(Plan(name="FREE"))
-    return {"key": key, "pem": pem, "claims": claims, "keys": keys}
+    return {
+        "key": key,
+        "pem": pem,
+        "claims": claims,
+        "keys": keys,
+        "token_response": token_response,
+    }
 
 
 def begin(client):
@@ -136,6 +150,28 @@ def test_invalid_state_does_not_call_apple_or_parse_private_key(apple, monkeypat
     monkeypatch.setenv("OAUTH_APPLE_PRIVATE_KEY", "not-a-key")
     response = post(TestClient(app), "unissued-state")
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize("access_token", [None, "different-apple-access-token"])
+def test_at_hash_rejects_missing_or_mismatched_access_token(apple, access_token):
+    if access_token is None:
+        apple["token_response"].pop("access_token")
+    else:
+        apple["token_response"]["access_token"] = access_token
+    client = TestClient(app)
+    response = post(client, begin(client))
+    assert response.status_code == 502
+    assert "test-apple-access-token" not in response.text
+    assert "different-apple-access-token" not in response.text
+    with transaction() as db:
+        assert db.scalar(select(func.count()).select_from(User)) == 0
+        assert db.scalar(select(func.count()).select_from(LoginSession)) == 0
+
+
+def test_id_token_without_optional_at_hash_is_accepted(apple):
+    apple["claims"].pop("at_hash")
+    client = TestClient(app)
+    assert post(client, begin(client)).status_code == 303
 
 
 @pytest.mark.parametrize("style", ["pem", "escaped", "quoted"])

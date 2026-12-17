@@ -66,3 +66,7 @@ Log deploy thực tế cho thấy bind mount mosquitto.production.conf từ sour
 ## ADR — OAuth Google/Apple (2026-12-17)
 
 OAuth provider mặc định tắt, bật bằng env trên Coolify. Mỗi start tạo state hash trong DB, one-use/10 phút, next path nội bộ; callback không tin redirect nhập từ browser. Google đổi code lấy userinfo và yêu cầu email_verified. Apple dùng Services ID, form_post callback, client secret JWT ký ES256 từ private key env, kiểm tra ID token bằng Apple JWKS/issuer/audience. Identity khóa theo provider+subject; không tự gộp tài khoản khác email nếu subject chưa có. Local registration yêu cầu confirm_password backend/frontend.
+
+## ADR — Xác minh Apple at_hash (2026-12-17)
+
+Apple ID token có thể chứa at_hash. Truyền access_token từ cùng token response vào jose.jwt.decode để xác minh ràng buộc này; không tắt verify_at_hash để né lỗi. Thiếu/sai token khi có at_hash bị từ chối trước khi tạo session. Access token chỉ dùng trong callback, không lưu/log. Private key hỗ trợ PEM nhiều dòng hoặc escaped newline; lỗi cấu hình trả thông báo503 không chứa key.

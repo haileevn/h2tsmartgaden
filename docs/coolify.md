@@ -141,6 +141,8 @@ Endpoint nhận `signedPayload`, xác minh chữ ký bằng Apple JWKS và chỉ
 
 Nếu Apple trả `Internal Server Error`, xem log service `api` ngay sau lần thử. Bản mới trả lỗi có nghĩa cho lỗi cấu hình private key/token exchange và chọn đúng `kid` trong Apple JWKS. Kiểm tra:
 
+Nếu log có `No access_token provided to compare against at_hash claim.`, redeploy bản chứa sửa Apple at_hash (sau commit `2e26436`). Backend phải truyền access_token từ Apple token response vào bước xác minh ID token. Không cần đổi credentials vì lỗi này. Sau deploy, bắt đầu lại từ nút Apple trên trang đăng nhập; callback/code cũ không dùng lại.
+
 - `OAUTH_APPLE_CLIENT_ID` là Services ID, khớp Return URL.
 - `OAUTH_APPLE_TEAM_ID` là Team ID, không phải Key ID.
 - `OAUTH_APPLE_KEY_ID` là Key ID của `.p8`.
