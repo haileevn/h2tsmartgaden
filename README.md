@@ -6,7 +6,7 @@ Bản hiện tại chạy vertical slice bằng simulator qua PostgreSQL và Mos
 
 ## Deploy bằng Coolify
 
-Chọn repository này, nhánh `main`, Build Pack **Docker Compose**, file **/docker-compose.coolify.yml**. Gán `https://sg.h2t.dev` cho service `web`, port `3000`. Secrets nhập riêng trong Coolify; không có mật khẩu admin mặc định.
+Chọn repository này, nhánh `main`, Build Pack **Docker Compose**, file **/docker-compose.coolify.yml**. Trong ô Domains của service `web`, nhập `https://sg.h2t.dev:3000` để proxy vào cổng container3000; truy cập website bằng `https://sg.h2t.dev`. Secrets nhập riêng trong Coolify; không có mật khẩu admin mặc định.
 
 Xem [hướng dẫn Coolify](docs/coolify.md) để tạo secrets, cấu hình MQTT TLS/8883, gia hạn certificate và cấp admin sau đăng ký.
 

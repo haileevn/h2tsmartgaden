@@ -36,3 +36,5 @@
 
 | P12-04 | 12 | Chẩn đoán Coolify dùng nhầm stack dev, báo required DB URLs và hướng dẫn reload Compose | P0 | CONFIG_VERIFIED | P12-03 | Dev thiếu URL dừng sớm, Coolify vẫn validate với secrets đúng, không đổi volumes |
 | P12-05 | 12 | Bỏ host-file mount broker trên Coolify, đóng gói config trong image | P0 | BUILD_VERIFIED / SIMULATION_VERIFIED | P12-03 | Mosquitto healthy, named volumes giữ nguyên, web/API/MQTT TLS smoke local |
+
+| P12-06 | 12 | Sửa hướng dẫn Domains Compose :3000 và chẩn đoán503 | P0 | DOC_VERIFIED | P12-03 | Đối chiếu Coolify docs; chờ xác nhận status/domain từ VPS, không tự đổi production |

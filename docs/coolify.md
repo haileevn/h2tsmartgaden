@@ -20,7 +20,7 @@ Các biến bắt buộc: `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `WORKER_DB_PAS
 
 ## 2. Chọn dịch vụ public và deploy
 
-Gán domain **https://sg.h2t.dev** cho service **web**, cổng nội bộ **3000**. Coolify proxy cấp HTTPS bằng Let’s Encrypt. API đi qua `/api/*` trên cùng domain nhờ Next.js; **không gán domain hoặc public port riêng cho API**, PostgreSQL hay Redis. Cổng8000/5432/6379 chỉ nội bộ.
+Trong ô **Domains** của service **web**, nhập chính xác **https://sg.h2t.dev:3000**. Hậu tố :3000 là cổng container để proxy Coolify định tuyến; địa chỉ người dùng mở vẫn là **https://sg.h2t.dev** qua HTTPS443. Coolify proxy cấp HTTPS bằng Let’s Encrypt. API đi qua `/api/*` trên cùng domain nhờ Next.js; **không gán domain hoặc public port riêng cho API**, PostgreSQL hay Redis. Cổng8000/5432/6379 chỉ nội bộ.
 
 Chỉ broker publish **TCP8883** khi MQTT_BIND_ADDRESS=0.0.0.0. Mở8883/TCP trong firewall VPS; giữ1883 đóng. Coolify xử lý80/443 cho web/ACME. Tránh dùng một VPS có broker khác đang chiếm8883. Hệ thống build nhiều image; nên có tối thiểu4GBRAM, dung lượng cho PostgreSQL/backups và khoảng trống build Docker.
 
@@ -78,3 +78,14 @@ Nếu đã chọn đúng stack mà migrate vẫn lỗi, mở **Logs của servic
 Coolify có thể build source trong container artifacts rồi chạy dịch vụ trên Docker host, nơi đường dẫn file cấu hình không tồn tại đúng kiểu. Từ bản sửa này, service mosquitto build image bằng infrastructure/mosquitto/Dockerfile; mosquitto.production.conf đã được COPY vào image, không bind mount file từ host. Chứng chỉ, tài khoản/ACL và dữ liệu broker vẫn dùng các named volumes cũ.
 
 Để cập nhật: lấy commit main mới nhất, Save/Reload Compose File nếu Coolify đang giữ nội dung Compose cũ, xác nhận service mosquitto có build.context ./infrastructure/mosquitto và không còn volume ./infrastructure/.../mosquitto.production.conf, rồi Redeploy có rebuild image. Giữ nguyên Environment Variables và volumes. Không cần SSH tạo/xóa file trên VPS, không xóa PostgreSQL hoặc mqtt-certs.
+
+
+## Trang Coolify trả 503 Service Unavailable
+
+1. Trong Domains của resource Compose, chọn đúng service **web** và nhập **https://sg.h2t.dev:3000**. Không gán domain này cho api, migrate hoặc mosquitto. Save rồi Redeploy để proxy labels được tạo lại. WEB_ORIGIN và H2T_DOMAIN vẫn là https://sg.h2t.dev và sg.h2t.dev, không thêm :3000 vào hai biến đó.
+2. Kiểm tra web và api có trạng thái Running/Healthy. Trong terminal web có thể chạy `node -e "fetch('http://127.0.0.1:3000/').then(r=>console.log(r.status)).catch(console.error)"`; kết quả200 cho biết ứng dụng có trả lời trong container. Không tắt healthcheck để giấu lỗi.
+3. Kiểm tra DNS A/AAAA trỏ đúng máy chủ Coolify đang chứa resource này; không giữ AAAA cũ nếu VPS không có IPv6 phù hợp. Nhận trang503 của Coolify chỉ xác nhận đã đến một proxy Coolify, không chứng minh DNS đã trỏ đúng VPS.
+4. Nếu bật chế độ Compose deployment as-is/raw, Coolify không tự thêm đủ proxy labels/networking; dùng chế độ Compose do Coolify quản lý theo hướng dẫn này. Không cần tự public port3000 hoặc8000 để sửa lỗi proxy.
+5. Nếu vẫn503, lấy trạng thái + logs riêng của service web/api và giá trị ô Domains (không gửi env/secrets). Có thể cần kiểm tra proxy/network trên máy Coolify; chưa thể kết luận từ trang503 chung.
+
+Tài liệu chính thức: https://coolify.io/docs/knowledge-base/docker/compose (Domains, Compose networking). Trong ô Domains cú pháp :3000 chọn upstream container port; đây không phải yêu cầu mở cổng3000 trên firewall.

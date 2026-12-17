@@ -1,4 +1,5 @@
-# Standalone Compose for Coolify. Assign HTTPS domain to web:3000 in Coolify.
+# Standalone Compose for Coolify. Set web Domains to https://sg.h2t.dev:3000.
+# The public URL remains https://sg.h2t.dev; :3000 selects the container port.
 # No .env file is mounted; enter variables in Coolify's environment editor.
 x-database: &database
   DATABASE_URL: postgresql+psycopg://h2t_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@postgres:5432/h2t

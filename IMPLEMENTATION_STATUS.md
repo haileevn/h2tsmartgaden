@@ -121,3 +121,8 @@ Log người dùng cung cấp có warning thiếu MIGRATION_DATABASE_URL/WORKER_
 ## Sửa bind mount Mosquitto trên Coolify (2026-12-17)
 
 Log mới xác nhận migrate, TLS init và API đã chạy qua; broker lỗi OCI mount not-a-directory cho mosquitto.production.conf trên host Coolify. Đã bỏ bind mount file ở Compose Coolify, thêm Dockerfile Mosquitto COPY cấu hình vào image và .dockerignore loại certs/keys. Named volumes auth/certs/data giữ nguyên, không đổi database/secrets. Đã build và chạy lại stack Coolify thử riêng, Mosquitto healthy; không truy cập VPS hay xóa dữ liệu người dùng.
+
+
+## Chẩn đoán 503 trên sg.h2t.dev (2026-12-17)
+
+Kiểm tra HTTP công khai hiện root/API đều503 từ proxy Caddy/Coolify, DNS A14.161.29.98, không có AAAA trong lần kiểm tra. Chưa có quyền truy cập cấu hình/status Coolify VPS để xác nhận upstream hoặc IPVPS chính xác. Đối chiếu tài liệu chính thức Coolify: Domains của DockerCompose phải nhập https://sg.h2t.dev:3000 cho web; publicURL vẫn https://sg.h2t.dev. Hướng dẫn trước chưa ghi rõ port suffix ngay trong ô Domains. Đã sửa README/docs/coolify/Composecomment và bổ sung quy trình kiểm tra web health, DNS và chế độ managed/raw. Không đổi secrets, tắt healthcheck hoặc tự publish port3000; chưa khẳng định503 được sửa trênVPS.
