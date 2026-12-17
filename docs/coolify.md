@@ -138,3 +138,13 @@ https://sg.h2t.dev/api/v1/auth/oauth/apple/notifications
 ```
 
 Endpoint nhận `signedPayload`, xác minh chữ ký bằng Apple JWKS và chỉ đánh dấu tài khoản Apple `DELETION_PENDING` khi nhận `CONSENT_REVOKED` hoặc `ACCOUNT_DELETE`. Không nhập URL callback đăng nhập ở ô này; callback đăng nhập vẫn là `/api/v1/auth/oauth/apple/callback`. TLS của `sg.h2t.dev` phải hợp lệ, tối thiểu TLS1.2.
+
+Nếu Apple trả `Internal Server Error`, xem log service `api` ngay sau lần thử. Bản mới trả lỗi có nghĩa cho lỗi cấu hình private key/token exchange và chọn đúng `kid` trong Apple JWKS. Kiểm tra:
+
+- `OAUTH_APPLE_CLIENT_ID` là Services ID, khớp Return URL.
+- `OAUTH_APPLE_TEAM_ID` là Team ID, không phải Key ID.
+- `OAUTH_APPLE_KEY_ID` là Key ID của `.p8`.
+- `OAUTH_APPLE_PRIVATE_KEY` có đầy đủ `BEGIN PRIVATE KEY`/`END PRIVATE KEY`; nếu nhập một dòng, dùng `\\n`.
+- `OAUTH_APPLE_ENABLED=true`, rồi Redeploy service `api` để nhận biến mới.
+
+Không gửi private key vào log/chat. Nếu callback trả `502` sau bản mới, gửi tên lỗi/traceback cuối đã che secrets.

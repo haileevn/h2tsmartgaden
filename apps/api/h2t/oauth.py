@@ -1,5 +1,6 @@
 """Minimal OIDC OAuth for Google and Apple with one-time state and nonce."""
 
+import logging
 import os
 import secrets
 import time
@@ -8,7 +9,8 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from jose import jwt
+from jose import jwk, jwt
+from jose.exceptions import JWTError
 from cryptography.hazmat.primitives import serialization
 from sqlalchemy import select
 from .db import transaction
@@ -26,6 +28,27 @@ from .models import (
 from .security import digest, token, hasher
 
 router = APIRouter(prefix="/api/v1/auth/oauth")
+logger = logging.getLogger(__name__)
+
+
+def verify_apple_token(raw_token, key_set, *, audience=None):
+    header = jwt.get_unverified_header(raw_token)
+    selected = next(
+        (key for key in key_set.get("keys", []) if key.get("kid") == header.get("kid")),
+        None,
+    )
+    if not selected:
+        raise HTTPException(502, "Không tìm thấy khóa xác minh Apple phù hợp")
+    key = jwk.construct(selected)
+    options = {"verify_aud": audience is not None}
+    return jwt.decode(
+        raw_token,
+        key,
+        algorithms=["RS256"],
+        audience=audience,
+        issuer="https://appleid.apple.com",
+        options=options,
+    )
 
 
 def cfg(provider):
@@ -250,17 +273,28 @@ async def apple_callback(
     request: Request, code: str = Form(...), state: str = Form(...)
 ):
     # Apple signs the ID token. Verify issuer, audience and signature against Apple's rotating JWKS.
-    os.environ["OAUTH_APPLE_CLIENT_SECRET"] = apple_secret()
-    c = await exchange("apple", code, callback_url(request, "apple"))
+    try:
+        os.environ["OAUTH_APPLE_CLIENT_SECRET"] = apple_secret()
+        c = await exchange("apple", code, callback_url(request, "apple"))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Apple OAuth token exchange failed")
+        raise HTTPException(
+            502,
+            "Không thể hoàn tất đăng nhập Apple; kiểm tra Client ID, Team ID, Key ID và private key",
+        ) from exc
     async with httpx.AsyncClient(timeout=10) as client:
         keys = (await client.get("https://appleid.apple.com/auth/keys")).json()
-    claims = jwt.decode(
-        c["id_token"],
-        keys,
-        algorithms=["RS256"],
-        audience=cfg("apple")["client_id"],
-        issuer="https://appleid.apple.com",
-    )
+    try:
+        claims = verify_apple_token(
+            c["id_token"], keys, audience=cfg("apple")["client_id"]
+        )
+    except (JWTError, ValueError) as exc:
+        logger.exception("Apple ID token verification failed")
+        raise HTTPException(
+            502, "Không xác minh được phản hồi đăng nhập Apple"
+        ) from exc
     return await finish(
         "apple",
         request,
@@ -284,13 +318,11 @@ async def apple_notifications(request: Request):
         raise HTTPException(400, "Thiếu signedPayload")
     async with httpx.AsyncClient(timeout=10) as client:
         keys = (await client.get("https://appleid.apple.com/auth/keys")).json()
-    claims = jwt.decode(
-        signed,
-        keys,
-        algorithms=["RS256"],
-        issuer="https://appleid.apple.com",
-        options={"verify_aud": False},
-    )
+    try:
+        claims = verify_apple_token(signed, keys)
+    except (JWTError, ValueError) as exc:
+        logger.exception("Apple notification verification failed")
+        raise HTTPException(400, "signedPayload Apple không hợp lệ") from exc
     event = str(claims.get("events", {}).get("type", ""))
     sub = str(claims.get("events", {}).get("sub", ""))
     if event in ("CONSENT_REVOKED", "ACCOUNT_DELETE") and sub:
