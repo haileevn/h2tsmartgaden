@@ -135,3 +135,5 @@ Kiểm tra HTTP công khai hiện root/API đều503 từ proxy Caddy/Coolify, D
 Coolify env example/docs có callback URL Google/Apple và hướng dẫn console/key/secret. Không đưa client secret, Apple .p8 hoặc CREDENTIAL_KEY vào GitHub. Đã chạy63 Pytest, Ruff và TypeScript; cần build/deploy migration0006 trước khi bật provider.
 
 Apple server-to-server notification endpoint: `/api/v1/auth/oauth/apple/notifications`, verify signedPayload via Apple JWKS and mark affected Apple identity DELETION_PENDING for consent/account deletion events. Callback login remains `/apple/callback`.
+
+Apple form_post callback từng bị middleware Origin/CSRF chặn. Đã miễn browser-Origin check riêng namespace /api/v1/auth/oauth/, nơi callback/webhook dùng state hoặc signedPayload; giữ Origin check cho API khác. Đã qua32test OAuth/tenancy.

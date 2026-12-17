@@ -52,15 +52,19 @@ class Input(BaseModel):
 
 
 class Register(Input):
-    email: str = Field(min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+    email: str = Field(
+        min_length=5, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
+    )
     password: str = Field(min_length=12, max_length=256)
     confirm_password: str = Field(min_length=12, max_length=256)
     name: str = Field(min_length=1, max_length=100)
+
     @model_validator(mode="after")
     def passwords_match(self):
         if self.password != self.confirm_password:
             raise ValueError("Mật khẩu xác nhận không khớp")
         return self
+
 
 class Login(Input):
     email: str
@@ -159,10 +163,12 @@ async def conflict(request, exc):
 @app.middleware("http")
 async def csrf(request, call_next):
     origin = request.headers.get("origin")
+    oauth_callback = request.url.path.startswith("/api/v1/auth/oauth/")
     if (
         request.method in ("POST", "PUT", "DELETE", "PATCH")
         and origin
         and origin != os.getenv("WEB_ORIGIN", "http://localhost:3300")
+        and not oauth_callback
     ):
         from fastapi.responses import JSONResponse
 
@@ -583,9 +589,11 @@ async def private_firmware_responses(request, call_next):
         response.headers["Vary"] = "Cookie"
     return response
 
+
 from .provisioning import router as provision_router  # noqa: E402
 
 app.include_router(provision_router)
 
 from .oauth import router as oauth_router  # noqa: E402
+
 app.include_router(oauth_router)

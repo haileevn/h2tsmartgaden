@@ -50,7 +50,27 @@ def test_oauth_state_is_hardware_independent_and_expiring(accounts, monkeypatch)
         row = db.get(OAuthState, __import__("hashlib").sha256(raw.encode()).hexdigest())
         assert row and row.next_path == "/setup" and row.provider == "google"
 
+
 def test_apple_notification_rejects_unsigned_payload():
     from fastapi.testclient import TestClient
     from h2t.main import app
-    assert TestClient(app).post('/api/v1/auth/oauth/apple/notifications',json={}).status_code==400
+
+    assert (
+        TestClient(app)
+        .post("/api/v1/auth/oauth/apple/notifications", json={})
+        .status_code
+        == 400
+    )
+
+
+def test_oauth_webhooks_are_not_blocked_by_browser_origin_check():
+    from fastapi.testclient import TestClient
+    from h2t.main import app
+
+    response = TestClient(app).post(
+        "/api/v1/auth/oauth/apple/notifications",
+        headers={"Origin": "https://appleid.apple.com"},
+        json={},
+    )
+    assert response.status_code == 400
+    assert "Origin không hợp lệ" not in response.text

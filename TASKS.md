@@ -42,3 +42,4 @@
 | P2-05 | 2 | Google/Apple OAuth OIDC và xác nhận mật khẩu đăng ký | P1 | TEST_VERIFIED / CONFIG_READY | P2-01 | State/nonce, verified email, Apple JWKS, callback docs; provider mặc định tắt |
 
 | P2-06 | 2 | Apple server-to-server signed notification endpoint | P1 | TEST_VERIFIED | P2-05 | JWKS verification, deletion/revocation status; requires Apple dashboard configuration |
+| P2-07 | 2 | Apple form_post callback qua CSRF Origin guard | P0 | TEST_VERIFIED | P2-05 | Apple Origin không bị chặn trước OAuth state, API business vẫn kiểm tra Origin |
