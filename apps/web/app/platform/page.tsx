@@ -3,6 +3,7 @@ import { useEffect, useState, FormEvent } from "react";
 import { Leaf, ShieldCheck, House } from "lucide-react";
 import { FlashPermissions } from "../../components/flash-permissions";
 import { Button } from "../../components/ui/button";
+import { Toast, type ToastTone } from "../../components/ui/toast";
 type Row = Record<string, string | number | null>;
 async function request(path: string, body?: unknown) {
   const r = await fetch("/api/v1/platform" + path, {
@@ -22,7 +23,8 @@ export default function Platform() {
     [audit, setAudit] = useState<Row[]>([]),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [toast, setToast] = useState<{message:string;tone:ToastTone}|null>(null);
   async function load() {
     try {
       const [h, t, p, a] = await Promise.all([
@@ -37,7 +39,7 @@ export default function Platform() {
       setAudit(a);
       setError("");
     } catch (e) {
-      setError((e as Error).message);
+      setToast({message:(e as Error).message,tone:"error"});
     }
   }
   useEffect(() => {
@@ -69,10 +71,10 @@ export default function Platform() {
                 : null,
             },
       );
-      setNotice("Đã lưu thay đổi");
+      setToast({message:"Đã lưu thay đổi",tone:"success"});
       await load();
     } catch (e) {
-      setError((e as Error).message);
+      setToast({message:(e as Error).message,tone:"error"});
     } finally {
       setBusy(false);
     }
@@ -98,16 +100,7 @@ export default function Platform() {
         </div>
         <ShieldCheck size={36} />
       </div>
-      {error && (
-        <div role="alert" className="alert error">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div role="status" className="alert success">
-          {notice}
-        </div>
-      )}
+      <Toast message={toast?.message} tone={toast?.tone} onClose={()=>setToast(null)}/>
       <section className="stats">
         {Object.entries(health).map(([key, value]) => (
           <article className="stat" key={key}>

@@ -36,6 +36,7 @@ import {
 import { checkFlashAccess } from "../../lib/flash-access";
 import {DEFAULT_BOARD, loadBoards, type BoardId, type BoardProfile} from "../../lib/board-profiles";
 import WiringGuide from "../../components/wiring-guide";
+import {Toast, type ToastTone} from "../../components/ui/toast";
 import "./flash.css";
 
 type Stage =
@@ -70,7 +71,8 @@ export default function FlashPage() {
     [currentFile, setCurrentFile] = useState(""),
     [logs, setLogs] = useState<string[]>([]),
     [rebooted, setRebooted] = useState(false),
-    [portLost, setPortLost] = useState(false);
+    [portLost, setPortLost] = useState(false),
+    [toast, setToast] = useState<{message:string;tone:ToastTone}|null>(null);
   const device = useRef<ConnectedDevice | null>(null),
     port = useRef<SerialPort | null>(null),
     active = useRef(false),
@@ -90,6 +92,7 @@ export default function FlashPage() {
     stage,
   );
   const writing = stage === "checking" || stage === "writing";
+  useEffect(()=>{if(error)setToast({message:error,tone:"error"})},[error]);
   async function reloadPackage(selected:BoardId=boardId) {
     const request=++packageRequest.current;
     setPackageError("");
@@ -321,7 +324,7 @@ export default function FlashPage() {
             ? "Đã kết nối USB"
             : "Chưa kết nối thiết bị";
   return (
-    <div className="flasher">
+    <div className="flasher"><Toast message={toast?.message} tone={toast?.tone} onClose={()=>setToast(null)}/>
       <header className="flash-header">
         <Link
           href="/"

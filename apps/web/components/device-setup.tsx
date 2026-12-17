@@ -3,6 +3,7 @@ import {FormEvent, useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {ArrowLeft, Cpu, Wifi, Usb, ShieldCheck, RefreshCw, Settings2} from "lucide-react";
 import {SetupDevice, type DeviceStatus} from "../lib/setup-device";
+import {Toast, type ToastTone} from "./ui/toast";
 import "../app/setup/setup.css";
 
 type Tenant={id:string;name:string};
@@ -12,33 +13,33 @@ async function api(path:string,body?:unknown,tenant?:string){
 }
 export default function DeviceSetup({studio=false}:{studio?:boolean}){
  const connection=useRef<SetupDevice|null>(null),busyRef=useRef(false);
- const [status,setStatus]=useState<DeviceStatus|null>(null),[tenants,setTenants]=useState<Tenant[]>([]),[tenant,setTenant]=useState(''),[allowed,setAllowed]=useState(false),[auth,setAuth]=useState(false),[supported,setSupported]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[networks,setNetworks]=useState<{ssid:string;rssi:number}[]>([]),[ticket,setTicket]=useState(''),[expires,setExpires]=useState(0),[seconds,setSeconds]=useState(Date.now());
+ const [status,setStatus]=useState<DeviceStatus|null>(null),[tenants,setTenants]=useState<Tenant[]>([]),[tenant,setTenant]=useState(''),[allowed,setAllowed]=useState(false),[auth,setAuth]=useState(false),[supported,setSupported]=useState(false),[busy,setBusy]=useState(false),[networks,setNetworks]=useState<{ssid:string;rssi:number}[]>([]),[ticket,setTicket]=useState(''),[expires,setExpires]=useState(0),[seconds,setSeconds]=useState(Date.now()),[toast,setToast]=useState<{message:string;tone:ToastTone}|null>(null);
  const [manualHardware,setManualHardware]=useState(''),[ssid,setSsid]=useState(''),[password,setPassword]=useState(''),[label,setLabel]=useState('H2T Smart Pot'),[interval,setIntervalValue]=useState(60),[showKey,setShowKey]=useState(false);
  useEffect(()=>{
   setSupported(Boolean(window.isSecureContext&&navigator.serial));
-  api('/tenants').then((data:Tenant[])=>{setTenants(data);setTenant(data[0]?.id||'');setAuth(true);}).catch(e=>setError(e.message));
+  api('/tenants').then((data:Tenant[])=>{setTenants(data);setTenant(data[0]?.id||'');setAuth(true);}).catch(e=>setToast({message:e.message,tone:"error"}));
   api('/firmware/access').then(()=>setAllowed(true)).catch(()=>{});
   const timer=setInterval(()=>setSeconds(Date.now()),1000);
-  const poll=setInterval(()=>{if(connection.current&&!busyRef.current)connection.current.request<DeviceStatus>('status').then(setStatus).catch(e=>setError(e.message));},3000);
+  const poll=setInterval(()=>{if(connection.current&&!busyRef.current)connection.current.request<DeviceStatus>('status').then(setStatus).catch(e=>setToast({message:e.message,tone:"error"}));},3000);
   return()=>{clearInterval(timer);clearInterval(poll);void connection.current?.close().catch(()=>{});};
  },[]);
- async function work(fn:()=>Promise<void>){busyRef.current=true;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError((e as Error).message);}finally{busyRef.current=false;setBusy(false);}}
+ async function work(fn:()=>Promise<void>){busyRef.current=true;setBusy(true);setToast(null);try{await fn();}catch(e){setToast({message:(e as Error).message,tone:"error"});}finally{busyRef.current=false;setBusy(false);}}
  async function choose(){
   // Invoke the chooser synchronously within the click gesture.
   const chooser=navigator.serial.requestPort();
-  await work(async()=>{const port=await chooser;await connection.current?.close();connection.current=null;setStatus(null);const device=new SetupDevice(port);await device.open();connection.current=device;const data=await device.request<DeviceStatus>('status');setStatus(data);setSsid(data.ssid||'');setLabel(data.label);setIntervalValue(data.telemetry_seconds);setTicket('');setExpires(0);setNotice('Đã kết nối firmware. Wi-Fi và mật khẩu chỉ được gửi trực tiếp đến ESP32.');});
+  await work(async()=>{const port=await chooser;await connection.current?.close();connection.current=null;setStatus(null);const device=new SetupDevice(port);await device.open();connection.current=device;const data=await device.request<DeviceStatus>('status');setStatus(data);setSsid(data.ssid||'');setLabel(data.label);setIntervalValue(data.telemetry_seconds);setTicket('');setExpires(0);setToast({message:'Đã kết nối firmware. Wi-Fi và mật khẩu chỉ được gửi trực tiếp đến ESP32.',tone:"success"});});
  }
- async function register(){await work(async()=>{const proof=await connection.current!.request('factory_identity');await api('/firmware/factory-register',{hardware_id:proof.hardware_id,factory_secret:proof.factory_secret});setNotice('Đã đăng ký định danh. Có thể tạo mã ghép vào khu vườn.');});}
- async function pairing(){await work(async()=>{const data=await api('/provisioning/tickets',{hardware_id:status?.hardware_id||manualHardware},tenant);setTicket(data.pairing_token);setExpires(Date.now()+data.expires_in*1000);setNotice('Mã ghép đã ràng buộc thiết bị và không gian đang chọn. Lưu cấu hình trước khi mã hết hạn.');});}
- async function scan(){await work(async()=>{const data=await connection.current!.request<{pending?:boolean;networks?:{ssid:string;rssi:number}[]}>('scan');if(data.pending)setNotice('Đang quét Wi-Fi. Nhấn Tìm Wi-Fi lại sau vài giây.');else {setNetworks(data.networks||[]);setNotice('Chọn mạng Wi-Fi 2.4 GHz trong danh sách.');}});}
+ async function register(){await work(async()=>{const proof=await connection.current!.request('factory_identity');await api('/firmware/factory-register',{hardware_id:proof.hardware_id,factory_secret:proof.factory_secret});setToast({message:'Đã đăng ký định danh. Có thể tạo mã ghép vào khu vườn.',tone:"success"});});}
+ async function pairing(){await work(async()=>{const data=await api('/provisioning/tickets',{hardware_id:status?.hardware_id||manualHardware},tenant);setTicket(data.pairing_token);setExpires(Date.now()+data.expires_in*1000);setToast({message:'Mã ghép đã ràng buộc thiết bị và không gian đang chọn. Lưu cấu hình trước khi mã hết hạn.',tone:"success"});});}
+ async function scan(){await work(async()=>{const data=await connection.current!.request<{pending?:boolean;networks?:{ssid:string;rssi:number}[]}>('scan');if(data.pending)setToast({message:'Đang quét Wi-Fi. Nhấn Tìm Wi-Fi lại sau vài giây.',tone:"info"});else {setNetworks(data.networks||[]);setToast({message:'Chọn mạng Wi-Fi 2.4 GHz trong danh sách.',tone:"info"});}});}
  async function save(event:FormEvent){event.preventDefault();await work(async()=>{
   if(!status?.paired&&(!ticket||Date.now()>=expires))throw new Error('Tạo mã ghép còn hiệu lực trước khi lưu.');
-  await connection.current!.request('configure',{ssid,wifi_pass:password,label,telemetry_seconds:interval,pairing_token:status?.paired?'':ticket});setPassword('');setTicket('');setExpires(0);setNotice('Đã lưu trên ESP32. Thiết bị đang kết nối Wi-Fi và tự đăng ký server; theo dõi trạng thái bên phải.');setStatus(await connection.current!.request<DeviceStatus>('status'));
+  await connection.current!.request('configure',{ssid,wifi_pass:password,label,telemetry_seconds:interval,pairing_token:status?.paired?'':ticket});setPassword('');setTicket('');setExpires(0);setToast({message:'Đã lưu trên ESP32. Thiết bị đang kết nối Wi-Fi và tự đăng ký server; theo dõi trạng thái bên phải.',tone:"success"});setStatus(await connection.current!.request<DeviceStatus>('status'));
  });}
- return <main className="setup-shell"><header className="setup-top"><Link href="/"><ArrowLeft size={17}/> Khu vườn</Link><span>H2T SMART GARDEN</span><Link href={studio?'/setup':'/firmware'}>{studio?'Cài đặt thiết bị':'Thiết kế firmware'}</Link></header>
+ return <main className="setup-shell"><header className="setup-top"><Link className="setup-back" href="/"><ArrowLeft size={17}/> Khu vườn</Link><div className="setup-brand">H2T <span>SMART GARDEN</span></div><nav className="setup-nav" aria-label="Công cụ thiết bị"><Link className={!studio?"active":""} href="/setup"><Wifi size={15}/> Cài Wi-Fi</Link><Link className={studio?"active":""} href="/firmware"><Settings2 size={15}/> Firmware Studio</Link><Link href="/flash"><Usb size={15}/> Nạp firmware</Link></nav></header>
  <div className="setup-heading"><p className="setup-eyebrow">{studio?'FIRMWARE STUDIO':'KẾT NỐI THIẾT BỊ'}</p><h1>{studio?'Cấu hình riêng cho từng chậu.':'Từ USB đến khu vườn.'}</h1><p>{studio?'Thiết kế profile vận hành, lưu trực tiếp vào bộ nhớ ESP32 và giữ nguyên qua các lần cập nhật firmware.':'Cắm ESP32, chọn Wi-Fi, ghép tài khoản. Thiết bị tự gửi dữ liệu về sg.h2t.dev.'}</p></div>
- {!auth&&<p className="setup-message">Cần <Link href={'/?next='+encodeURIComponent(studio?'/firmware':'/setup')}>đăng nhập</Link> để ghép thiết bị.</p>}
- {error&&<p role="alert" className="setup-message error">{error}</p>}{notice&&<p role="status" className="setup-message">{notice}</p>}
+ <Toast message={toast?.message} tone={toast?.tone} onClose={()=>setToast(null)}/>{!auth&&<p className="setup-message">Cần <Link href={'/?next='+encodeURIComponent(studio?'/firmware':'/setup')}>đăng nhập</Link> để ghép thiết bị.</p>}
+
  <div className="setup-grid"><div>
  <section className="setup-card"><h2><Usb size={22}/> 1. Kết nối ESP32</h2><p>Dùng Chrome hoặc Edge trên máy tính. Board cần firmware H2T có dashboard Wi-Fi.</p><button onClick={choose} disabled={!supported||!auth||busy}>Chọn cổng USB</button>{status&&<button className="secondary" disabled={busy} onClick={()=>work(async()=>{await connection.current?.close();connection.current=null;setStatus(null);setTicket('');setExpires(0);})}>Đóng cổng</button>}
  {!supported&&<p>Trình duyệt chưa hỗ trợ Web Serial. Dùng Chrome/Edge hoặc Wi-Fi cục bộ của ESP32.</p>}
