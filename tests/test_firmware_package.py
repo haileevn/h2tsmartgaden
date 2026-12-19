@@ -77,6 +77,8 @@ def test_every_real_board_package_matches_chip_flash_and_wiring(board_id, tmp_pa
     assert manifest["chip_id"] == profile["chip_id"]
     assert manifest["flash_bytes"] == profile["flash_bytes"]
     assert manifest["pins"] == profile["pins"]
+    gpio_values = list(profile["pins"].values())
+    assert len(set(gpio_values)) == len(gpio_values), "OLED must not reuse safety/boot pins"
     assert manifest["board_id"] == board_id
     assert manifest["files"][0]["address"] == profile["bootloader_offset"]
     app = next(p for p in manifest["partitions"] if p["name"] == "app0")

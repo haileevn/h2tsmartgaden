@@ -10,6 +10,7 @@
 #include "hardware_profile.h"
 #include "offline_journal.h"
 #include "onboarding.h"
+#include "oled_display.h"
 #include <esp_partition.h>
 #include "../../shared/irrigation_engine.h"
 
@@ -36,6 +37,37 @@ OfflineJournal journal;
 Onboarding onboarding;
 uint32_t journalDrops=0;
 uint32_t eventSequence=0;
+QueueHandle_t displaySafetyQueue=nullptr,displayNetworkQueue=nullptr;
+uint32_t lastDisplay=0;
+
+// Safety loop only copies bounded POD data into a one-slot queue, with no wait.
+void queueDisplay(uint32_t now){
+ if(!displaySafetyQueue||uint32_t(now-lastDisplay)<250)return;
+ lastDisplay=now;
+ h2t::DisplaySafety safety;
+ safety.capturedAt=now;safety.sampledAt=lastSample;safety.moisture=moisture;
+ safety.calibrated=config.calibrated;safety.commissioned=config.commissioned;
+ safety.sensorValid=sensorValid;safety.setup=onboarding.active.load();
+ safety.valveCommand=engine->open();safety.mode=config.mode;safety.state=engine->state();
+ safety.staleMs=config.staleMs;
+ snprintf(safety.reason,sizeof(safety.reason),"%.31s",engine->reason());
+ xQueueOverwrite(displaySafetyQueue,&safety);
+}
+void displayTask(void*){
+ OledDisplay oled;
+ h2t::DisplaySafety safety;h2t::DisplayNetwork net;
+ bool receivedSafety=false;
+ char suffix[7];snprintf(suffix,sizeof(suffix),"%06lX",static_cast<unsigned long>(ESP.getEfuseMac()&0xffffff));
+ for(;;){
+  if(xQueueReceive(displaySafetyQueue,&safety,0)==pdTRUE)receivedSafety=true;
+  xQueueReceive(displayNetworkQueue,&net,0);
+  if(receivedSafety){
+   oled.tick(H2T_OLED_SDA,H2T_OLED_SCL,h2t::displayFrame(safety,net,suffix,millis()));
+   onboarding.oledAddress.store(oled.connectedAddress());
+  }
+  vTaskDelay(pdMS_TO_TICKS(1000));
+ }
+}
 
 void queueJson(JsonDocument& doc){
  if(!doc["event_id"].is<const char*>())doc["event_id"]=bootId+"-e"+String(++eventSequence);
@@ -62,11 +94,17 @@ void networkTask(void*){
   if(String(topic).endsWith("/sync/ack")){JsonDocument doc;if(!deserializeJson(doc,payload,length))journal.acknowledge(doc["event_id"]|"");return;}
   Message m={};memcpy(m.payload,payload,length);xQueueSend(incoming,&m,0);
  });
- uint32_t retry=0,published=0;bool timeRequested=false;
+ uint32_t retry=0,published=0,displayPublished=0;bool timeRequested=false;
  for(;;){
   onboarding.tick();
   if(onboarding.credentialsChanged){onboarding.credentialsChanged=false;mqtt.disconnect();loadCloud();}
   onboarding.mqttConnected.store(mqtt.connected());
+  if(displayNetworkQueue&&uint32_t(millis()-displayPublished)>=500){
+   displayPublished=millis();h2t::DisplayNetwork net;net.capturedAt=displayPublished;
+   net.wifi=WiFi.status()==WL_CONNECTED;net.mqtt=mqtt.connected();net.paired=!deviceId.isEmpty();
+   String ip=net.wifi?WiFi.localIP().toString():"--";snprintf(net.ip,sizeof(net.ip),"%.15s",ip.c_str());
+   xQueueOverwrite(displayNetworkQueue,&net);
+  }
   Message queued;while(xQueueReceive(outgoing,&queued,0)==pdTRUE){if(!journal.append(queued.payload))++journalDrops;}
   if(WiFi.status()==WL_CONNECTED){
    if(!timeRequested){configTime(0,0,"pool.ntp.org","time.cloudflare.com");timeRequested=true;}
@@ -124,6 +162,8 @@ void setup(){
  engine->configure(config);
  loadLedger();deviceId=prefs.getString("device_id");bootId=String(esp_random(),HEX)+String(esp_random(),HEX);prefix="h2t/smartgarden/v1/devices/"+deviceId;
  incoming=xQueueCreate(8,sizeof(Message));outgoing=xQueueCreate(32,sizeof(Message));
+ displaySafetyQueue=xQueueCreate(1,sizeof(h2t::DisplaySafety));displayNetworkQueue=xQueueCreate(1,sizeof(h2t::DisplayNetwork));
+ if(displaySafetyQueue&&displayNetworkQueue)xTaskCreate(displayTask,"h2t-oled",4096,nullptr,0,nullptr);
  esp_task_wdt_init(5,true);esp_task_wdt_add(nullptr);xTaskCreate(networkTask,"h2t-network",16384,nullptr,1,nullptr);
  Serial.printf("H2T Smart Pot Firmware V5 hardware=%012llX; valve OFF; commissioning pending\n",ESP.getEfuseMac());
 }
@@ -162,6 +202,7 @@ void loop(){
   else if(day>previous&&engine->newDay(true))prefs.putUInt("budget_day",day);
  }
  engine->tick(now,WiFi.status()==WL_CONNECTED);
+ queueDisplay(now);
  if(!activeCommand.isEmpty()&&(engine->state()==h2t::State::Completed||engine->state()==h2t::State::Fault||engine->state()==h2t::State::Locked||engine->state()==h2t::State::Stopped)){acknowledge(activeCommand.c_str(),engine->state()==h2t::State::Completed?"COMPLETED":"FAILED");for(int i=0;i<32;++i)if(ledger[i].id==activeCommand){ledger[i].status=engine->state()==h2t::State::Completed?"COMPLETED":"FAILED";saveLedger(i);}
  activeCommand="";}
  if(onboarding.publishNow.exchange(false)||uint32_t(now-lastPublish)>=onboarding.telemetrySeconds.load()*1000){lastPublish=now;JsonDocument doc;doc["schema_version"]=1;doc["event_id"]=bootId+"-"+String(++sequence);doc["boot_id"]=bootId;doc["sequence"]=sequence;time_t clock=time(nullptr);doc["timestamp"]=clock>1700000000?clock:0;doc["timestamp_quality"]=clock>1700000000?"SYNCED":"UNKNOWN";doc["moisture_percent"]=moisture;doc["sensor_quality"]=sensorValid?"VALID":"INVALID";doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;queueJson(doc);}

@@ -1,5 +1,6 @@
 export type DeviceStatus = {
   board_id?:string;setup_pin?:number;soil_pin?:number;valve_pin?:number;
+  oled_connected?:boolean;oled_address?:number;oled_sda?:number;oled_scl?:number;
   hardware_id: string; server_url: string; wifi: string; ssid: string; cloud: string;
   code: string; device_id: string; paired: boolean; setup_active: boolean;
   setup_ssid?: string; setup_password?: string; telemetry_seconds: number;

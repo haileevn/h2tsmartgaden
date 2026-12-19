@@ -143,3 +143,15 @@ Apple form_post callback từng bị middleware Origin/CSRF chặn. Đã miễn 
 Log người dùng xác nhận `JWTClaimsError: No access_token provided to compare against at_hash claim.` Callback truyền access_token từ token response trực tiếp vào bước xác minh ID token; giữ kiểm tra at_hash, chữ ký, issuer và audience. Không lưu hoặc log access token. Kiểm thử dùng khóa sinh riêng, token có at_hash hợp lệ tạo session; thiếu/sai access token trả502 và không tạo user/session; token không có claim tùy chọn at_hash vẫn hợp lệ.
 
 Bản sửa đi kèm tenant scope trước khi tạo FREE subscription, chọn JWKS theo kid và chẩn đoán cấu hình .p8/ES256 không lộ secrets. Lượt trước đạt75Pytest, Ruff và TypeScript. Lượt kiểm tra riêng sau sửa at_hash đạt18test OAuth; chưa xác minh đăng nhập Apple thật trên sg.h2t.dev, người dùng tự redeploy Coolify.
+
+## OLED SSD1306 I²C 0.96 inch 128×64
+
+Thêm OLED tùy chọn vào source firmware dùng chung cả bốn board. Catalog cấp SDA/SCL: C3 GPIO5/6, ESP32 GPIO21/22, S2/S3 GPIO8/9. Build kiểm tra GPIO trùng; C3 không còn dùng GPIO5/6 cho flow/leak sensor tùy chọn. Adafruit BusIO1.17.2/GFX1.12.1/SSD1306 2.5.13 được ghim trong PlatformIO.
+
+Task ưu tiên thấp sở hữu OLED/Wire; safety và network gửi snapshot POD qua queue một phần tử, không chờ I²C. Tự dò0x3C/0x3D, timeout giao dịch50ms, retry30giây; không có màn hình vẫn vận hành. Hiển thị chỉ số ẩm đã hiệu chuẩn, Wi-Fi/MQTT, IP, mode, lệnh van và khóa/lỗi. Setup hiện SSID/IP, không hiện mật khẩu. Snapshot quá cũ không hiển thị trạng thái giả mới. Không có lệnh điều khiển van từ OLED.
+
+Trang /flash có tab OLED, sơ đồ và bảng nối theo board, tải SVG/in bao gồm OLED. Dashboard USB /setup và /firmware báo địa chỉ/chân/trạng thái OLED; firmware cũ có nhãn chưa báo trạng thái. Hướng dẫn: docs/oled-ssd1306.md.
+
+BUILD_VERIFIED: cả bốn PlatformIO target/package và Next.js production build. TEST_VERIFIED:78Pytest,44Vitest, TypeScript, Ruff,16native safety scenarios; formatter invalid/stale/setup/lock/rollover; driver absent/disconnect/retry/hai địa chỉ/lỗi cấp phát/bus qua bus giả. Sau lần rebuild cuối,19test package/quyền flash/bốn board được chạy lại thành công. Sơ đồ component đã render và xem ảnh desktop/mobile bằng headless Chromium, không phải E2E của production. Chưa HARDWARE_VERIFIED: không mở USB, không nạp board thật hoặc cấp nguồn van; chưa đo jitter/timing khi bus kẹt trên ESP32 thật. Người dùng tự redeploy Coolify và nạp firmware mới.
+
+Release OLED cuối: C3 `210d09840bd99476`, ESP32 `49cf8858a7ba0d59`, S2 `0441d0b1800cf38e`, S3 `bdb093b6f6b715ad`. Manifest/binary vẫn giữ partition và NVS guards, `hardware_verified=false`.

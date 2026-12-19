@@ -44,3 +44,4 @@
 | P2-06 | 2 | Apple server-to-server signed notification endpoint | P1 | TEST_VERIFIED | P2-05 | JWKS verification, deletion/revocation status; requires Apple dashboard configuration |
 | P2-07 | 2 | Apple form_post callback qua CSRF Origin guard | P0 | TEST_VERIFIED | P2-05 | Apple Origin không bị chặn trước OAuth state, API business vẫn kiểm tra Origin |
 | P2-08 | 2 | Apple callback: access_token/at_hash, private key diagnostics và tenant scope | P0 | TEST_VERIFIED | P2-05 | Callback có at_hash hợp lệ tạo session; thiếu/sai access_token bị từ chối; chờ người dùng redeploy và thử Apple thật |
+| P9-07 | 9 | OLED SSD1306 I²C 128×64 cho bốn board, dashboard và sơ đồ /flash | P1 | BUILD_VERIFIED / TEST_VERIFIED | P9-06 | Task riêng, queue không chờ, không phụ thuộc OLED; bốn firmware build, web build, test formatter/driver bus giả; chưa HARDWARE_VERIFIED |

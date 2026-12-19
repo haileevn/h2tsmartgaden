@@ -52,6 +52,8 @@ Nhập email vừa đăng ký. Script cấpSUPER_ADMIN, không tạo mật khẩ
 
 Sau đó `/flash` có bốn gói ESP32/C3/S2/S3 và sơ đồ, `/firmware` thiết kế profile, `/setup` cấu hình Wi-Fi/ticket. Chỉ flash theo profile board thật đã xác minh, giữ van12V ngắt. HTTPS và MQTT8883 phải truy cập được trước khi ESP32 tự đăng ký về cloud.
 
+Gói firmware có hỗ trợ OLED SSD1306 I²C128×64 tùy chọn: redeploy để cập nhật binary và sơ đồ `/flash`, sau đó nạp lại đúng board để bật hiển thị. Không thêm env/migration cho OLED. Xem [đấu nối và sử dụng OLED](oled-ssd1306.md).
+
 ## 5. Kiểm tra và dữ liệu bền vững
 
 - `https://sg.h2t.dev/api/v1/tenants` trả401 khi chưa đăng nhập; đăng nhập/tạo tenant dùng HTTPS cookie Secure. API health chỉ kiểm tra từ service nội bộ `/health`.

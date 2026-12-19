@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "H2T Smart Pot Firmware",
   "architecture_version": "V5",
-  "release_id": "bec860ba4e70ea1d",
+  "release_id": "0441d0b1800cf38e",
   "board_id": "esp32-s2-saola",
   "chip": "ESP32-S2",
   "chip_id": 2,
@@ -12,7 +12,9 @@
     "soil_adc": 1,
     "valve": 16,
     "setup_button": 17,
-    "boot": 0
+    "boot": 0,
+    "oled_sda": 8,
+    "oled_scl": 9
   },
   "hardware_verified": false,
   "erase_all": false,
@@ -73,28 +75,28 @@
       "address": 4096,
       "size": 14848,
       "sha256": "257b3226cab921d8a64cea13839c21002b18042fb314063a192db71f6373ab85",
-      "url": "/api/v1/firmware/boards/esp32-s2-saola/files/bec860ba4e70ea1d/bootloader.bin"
+      "url": "/api/v1/firmware/boards/esp32-s2-saola/files/0441d0b1800cf38e/bootloader.bin"
     },
     {
       "name": "partitions.bin",
       "address": 32768,
       "size": 3072,
       "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
-      "url": "/api/v1/firmware/boards/esp32-s2-saola/files/bec860ba4e70ea1d/partitions.bin"
+      "url": "/api/v1/firmware/boards/esp32-s2-saola/files/0441d0b1800cf38e/partitions.bin"
     },
     {
       "name": "boot_app0.bin",
       "address": 57344,
       "size": 8192,
       "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
-      "url": "/api/v1/firmware/boards/esp32-s2-saola/files/bec860ba4e70ea1d/boot_app0.bin"
+      "url": "/api/v1/firmware/boards/esp32-s2-saola/files/0441d0b1800cf38e/boot_app0.bin"
     },
     {
       "name": "firmware.bin",
       "address": 65536,
-      "size": 1007632,
-      "sha256": "97c0c18857d5059527de3d733fb0e639361fcda77929ff71641b9fdc76fd857d",
-      "url": "/api/v1/firmware/boards/esp32-s2-saola/files/bec860ba4e70ea1d/firmware.bin"
+      "size": 1040160,
+      "sha256": "4557ddbeee4de3f2dfca6e19bd5fbc8f57d9e46bf76fdc40b42217ca5727d4c9",
+      "url": "/api/v1/firmware/boards/esp32-s2-saola/files/0441d0b1800cf38e/firmware.bin"
     }
   ]
 }

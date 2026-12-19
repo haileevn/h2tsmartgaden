@@ -11,6 +11,8 @@ jobs:
       - run: ruff check apps/api apps/worker scripts tools tests
       - run: PYTHONPATH=apps/api pytest -q
       - run: g++ -std=c++17 -Wall -Wextra -Werror firmware/native-tests/safety.cpp -o /tmp/h2t-safety && /tmp/h2t-safety
+      - run: g++ -std=c++17 -Wall -Wextra -Werror firmware/native-tests/display.cpp -o /tmp/h2t-display && /tmp/h2t-display
+      - run: g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/native-tests/oled-stubs firmware/native-tests/oled.cpp -o /tmp/h2t-oled && /tmp/h2t-oled
   web:
     runs-on: ubuntu-latest
     defaults:

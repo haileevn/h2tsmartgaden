@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "H2T Smart Pot Firmware",
   "architecture_version": "V5",
-  "release_id": "21e5a05e5aa58c29",
+  "release_id": "bdb093b6f6b715ad",
   "board_id": "esp32-s3-devkitc-n8",
   "chip": "ESP32-S3",
   "chip_id": 9,
@@ -12,7 +12,9 @@
     "soil_adc": 1,
     "valve": 16,
     "setup_button": 17,
-    "boot": 0
+    "boot": 0,
+    "oled_sda": 8,
+    "oled_scl": 9
   },
   "hardware_verified": false,
   "erase_all": false,
@@ -73,28 +75,28 @@
       "address": 0,
       "size": 15104,
       "sha256": "1776e4dd896a69d0a5c2e79957b0e2a88aa4129b1381d6478683515a1f6af343",
-      "url": "/api/v1/firmware/boards/esp32-s3-devkitc-n8/files/21e5a05e5aa58c29/bootloader.bin"
+      "url": "/api/v1/firmware/boards/esp32-s3-devkitc-n8/files/bdb093b6f6b715ad/bootloader.bin"
     },
     {
       "name": "partitions.bin",
       "address": 32768,
       "size": 3072,
       "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c",
-      "url": "/api/v1/firmware/boards/esp32-s3-devkitc-n8/files/21e5a05e5aa58c29/partitions.bin"
+      "url": "/api/v1/firmware/boards/esp32-s3-devkitc-n8/files/bdb093b6f6b715ad/partitions.bin"
     },
     {
       "name": "boot_app0.bin",
       "address": 57344,
       "size": 8192,
       "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
-      "url": "/api/v1/firmware/boards/esp32-s3-devkitc-n8/files/21e5a05e5aa58c29/boot_app0.bin"
+      "url": "/api/v1/firmware/boards/esp32-s3-devkitc-n8/files/bdb093b6f6b715ad/boot_app0.bin"
     },
     {
       "name": "firmware.bin",
       "address": 65536,
-      "size": 1028224,
-      "sha256": "dc39dbdb6bee2e1282e2dde67d9d4bac36cb240aafc78188264dd22bfda043c7",
-      "url": "/api/v1/firmware/boards/esp32-s3-devkitc-n8/files/21e5a05e5aa58c29/firmware.bin"
+      "size": 1061376,
+      "sha256": "6a7479b790150e1a192a10dc64da484e1190d514c8caad59208160553c18983c",
+      "url": "/api/v1/firmware/boards/esp32-s3-devkitc-n8/files/bdb093b6f6b715ad/firmware.bin"
     }
   ]
 }

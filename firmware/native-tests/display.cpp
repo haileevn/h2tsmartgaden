@@ -1,0 +1,65 @@
+#include "../shared/display_status.h"
+#include <cassert>
+#include <cstring>
+#include <iostream>
+
+int main() {
+  h2t::DisplaySafety safety;
+  h2t::DisplayNetwork network;
+  safety.capturedAt = safety.sampledAt = network.capturedAt = 100;
+  safety.calibrated = safety.commissioned = safety.sensorValid = true;
+  safety.mode = h2t::Mode::SemiAuto; safety.state = h2t::State::WaitingApproval;
+  safety.moisture = 25;
+  network.wifi = network.mqtt = network.paired = true;
+  std::strcpy(network.ip, "192.168.1.50");
+  auto frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
+  assert(std::strcmp(frame.lines[1], "Do am: 25% (index)") == 0);
+  assert(std::strcmp(frame.lines[2], "WiFi:OK MQTT:OK") == 0);
+  assert(std::strcmp(frame.lines[3], "IP:192.168.1.50") == 0);
+  assert(std::strcmp(frame.lines[4], "Mode:SEMI_AUTO") == 0);
+  assert(std::strcmp(frame.lines[5], "Van lenh:OFF") == 0);
+  assert(std::strcmp(frame.lines[6], "WAIT APPROVAL") == 0);
+
+  safety.calibrated = false;
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
+  assert(std::strstr(frame.lines[1], "CHUA H.CHUAN"));
+  assert(std::strcmp(frame.lines[6], "CAN HIEU CHUAN") == 0);
+  safety.calibrated = true; safety.sensorValid = false;
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
+  assert(std::strcmp(frame.lines[1], "Do am: LOI / CU") == 0);
+  safety.sensorValid = true; safety.moisture = NAN;
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
+  assert(std::strcmp(frame.lines[1], "Do am: LOI / CU") == 0);
+  safety.moisture = 0; safety.capturedAt = 20000;
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 20001);
+  assert(std::strcmp(frame.lines[1], "Do am: LOI / CU") == 0);
+  assert(std::strcmp(frame.lines[2], "WiFi:? MQTT:?") == 0);
+
+  safety.capturedAt = safety.sampledAt = network.capturedAt = 100;
+  safety.setup = true;
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
+  assert(std::strcmp(frame.lines[3], "IP:192.168.4.1") == 0);
+  assert(std::strcmp(frame.lines[4], "Mode:DISABLED") == 0);
+  assert(std::strcmp(frame.lines[7], "H2T-Setup-ABCDEF") == 0);
+  safety.state = h2t::State::Locked;
+  std::strcpy(safety.reason, "SENSOR_INVALID_OR_STALE");
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
+  // A lock keeps priority over setup; the full reason fits across both lines.
+  assert(std::strcmp(frame.lines[6], "LOCKED: SENSOR_INVAL") == 0);
+  assert(std::strcmp(frame.lines[7], "ID_OR_STALE") == 0);
+  safety.valveCommand = true;
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
+  assert(std::strcmp(frame.lines[5], "Van lenh:ON") == 0);
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 2700);
+  assert(std::strcmp(frame.lines[5], "Van lenh: KHONG RO") == 0);
+  assert(frame.lines[2][0] == '\0');
+
+  // Monotonic timestamps remain valid across millis() rollover.
+  safety.capturedAt = safety.sampledAt = network.capturedAt = UINT32_MAX - 500;
+  safety.setup = false; safety.state = h2t::State::Idle;
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 100);
+  assert(std::strcmp(frame.lines[1], "Do am: 0% (index)") == 0);
+  assert(std::strcmp(frame.lines[2], "WiFi:OK MQTT:OK") == 0);
+  for (const auto& row : frame.lines) assert(std::strlen(row) <= 21);
+  std::cout << "OLED status: invalid/stale, setup, lock priority, valve command and rollover passed\n";
+}

@@ -9,7 +9,7 @@ export const BOARD_TARGETS = {
 export type BoardId = keyof typeof BOARD_TARGETS;
 export type BoardProfile = {
   id:BoardId;name:string;chip:string;chip_id:number;flash_bytes:number;build_profile:string;
-  pins:{soil_adc:number;valve:number;setup_button:number;boot:number};
+  pins:{soil_adc:number;valve:number;setup_button:number;boot:number;oled_sda:number;oled_scl:number};
   serial:string;usb_hint:string;note:string;reference_url:string;available:boolean;
 };
 export async function loadBoards():Promise<BoardProfile[]> {
@@ -20,7 +20,7 @@ export async function loadBoards():Promise<BoardProfile[]> {
   const seen=new Set<string>();
   for(const board of data){
     const target=Object.hasOwn(BOARD_TARGETS,board.id)?BOARD_TARGETS[board.id as BoardId]:undefined;
-    if(!target||seen.has(board.id)||target.chip!==board.chip||target.chip_id!==board.chip_id||target.flash_bytes!==board.flash_bytes||typeof board.available!=='boolean'||!board.pins||!['soil_adc','valve','setup_button','boot'].every(key=>Number.isInteger(board.pins[key])))throw Error('Profile board không hợp lệ.');
+    if(!target||seen.has(board.id)||target.chip!==board.chip||target.chip_id!==board.chip_id||target.flash_bytes!==board.flash_bytes||typeof board.available!=='boolean'||!board.pins||!['soil_adc','valve','setup_button','boot','oled_sda','oled_scl'].every(key=>Number.isInteger(board.pins[key])))throw Error('Profile board không hợp lệ.');
     seen.add(board.id);
   }
   return data;

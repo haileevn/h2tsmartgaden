@@ -1,0 +1,85 @@
+#pragma once
+#include <cstdio>
+#include <cstring>
+#include <cmath>
+#include "irrigation_engine.h"
+
+namespace h2t {
+// Value-only snapshots; display code never reads or mutates the live Engine.
+struct DisplaySafety {
+  uint32_t capturedAt = 0, sampledAt = 0, staleMs = 15000;
+  float moisture = 0;
+  bool calibrated = false, commissioned = false, sensorValid = false;
+  bool setup = false, valveCommand = false;
+  Mode mode = Mode::Disabled;
+  State state = State::BootSafe;
+  char reason[32] = "BOOT_SAFE";
+};
+struct DisplayNetwork {
+  uint32_t capturedAt = 0;
+  bool wifi = false, mqtt = false, paired = false;
+  char ip[16] = "";
+};
+struct DisplayFrame { char lines[8][22] = {}; };
+inline const char* displayMode(Mode mode) {
+  switch (mode) {
+    case Mode::Auto: return "AUTO";
+    case Mode::SemiAuto: return "SEMI_AUTO";
+    case Mode::Manual: return "MANUAL";
+    case Mode::Scheduled: return "SCHEDULED";
+    case Mode::EmergencyLocked: return "LOCKED";
+    default: return "DISABLED";
+  }
+}
+inline const char* displayState(State state) {
+  switch (state) {
+    case State::Idle: return "IDLE";
+    case State::WaitingApproval: return "WAIT APPROVAL";
+    case State::Watering: return "WATERING";
+    case State::Soaking: return "SOAKING";
+    case State::Completed: return "COMPLETED";
+    case State::Stopped: return "STOPPED";
+    case State::Fault: return "FAULT";
+    case State::Locked: return "LOCKED";
+    default: return "BOOT SAFE";
+  }
+}
+inline DisplayFrame displayFrame(const DisplaySafety& safety, const DisplayNetwork& net,
+                                  const char* suffix, uint32_t now) {
+  DisplayFrame frame;
+  auto line = [&](unsigned row, const char* value) {
+    std::snprintf(frame.lines[row], sizeof(frame.lines[row]), "%.21s", value);
+  };
+  line(0, "H2T SMART GARDEN");
+  if (uint32_t(now - safety.capturedAt) > 2500) {
+    line(1, "DU LIEU CU / CHO ESP");
+    line(5, "Van lenh: KHONG RO");
+    line(6, "Kiem tra thiet bi");
+    return frame;
+  }
+  if (!safety.calibrated) line(1, "Do am: CHUA H.CHUAN");
+  else if (!safety.sensorValid || !std::isfinite(safety.moisture) ||
+           safety.moisture < 0 || safety.moisture > 100 ||
+           uint32_t(now - safety.sampledAt) > safety.staleMs) line(1, "Do am: LOI / CU");
+  else std::snprintf(frame.lines[1], sizeof(frame.lines[1]), "Do am: %.0f%% (index)", double(safety.moisture));
+  bool netFresh = uint32_t(now - net.capturedAt) <= 10000;
+  std::snprintf(frame.lines[2], sizeof(frame.lines[2]), "WiFi:%s MQTT:%s",
+    netFresh ? (net.wifi ? "OK" : "--") : "?", netFresh ? (net.mqtt ? "OK" : "--") : "?");
+  std::snprintf(frame.lines[3], sizeof(frame.lines[3]), "IP:%.15s",
+    safety.setup ? "192.168.4.1" : (netFresh && net.wifi ? net.ip : "--"));
+  std::snprintf(frame.lines[4], sizeof(frame.lines[4]), "Mode:%s", displayMode(safety.setup ? Mode::Disabled : safety.mode));
+  line(5, safety.valveCommand ? "Van lenh:ON" : "Van lenh:OFF");
+  if (safety.state == State::Fault || safety.state == State::Locked) {
+    std::snprintf(frame.lines[6], sizeof(frame.lines[6]), "%s: %.12s", displayState(safety.state), safety.reason);
+    // Keep the complete (up to 32-byte) reason visible across both lines.
+    if (std::strlen(safety.reason) > 12) line(7, safety.reason + 12);
+  } else if (safety.setup) {
+    line(6, "CAI DAT WI-FI (10p)");
+    std::snprintf(frame.lines[7], sizeof(frame.lines[7]), "H2T-Setup-%.6s", suffix);
+  } else {
+    line(6, !safety.calibrated ? "CAN HIEU CHUAN" : !safety.commissioned ? "CAN COMMISSIONING" : displayState(safety.state));
+    line(7, !netFresh ? "CHO TRANG THAI MANG" : net.paired ? "sg.h2t.dev" : "CHUA GHEP TAI KHOAN");
+  }
+  return frame;
+}
+} // namespace h2t

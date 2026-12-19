@@ -70,3 +70,9 @@ OAuth provider mặc định tắt, bật bằng env trên Coolify. Mỗi start 
 ## ADR — Xác minh Apple at_hash (2026-12-17)
 
 Apple ID token có thể chứa at_hash. Truyền access_token từ cùng token response vào jose.jwt.decode để xác minh ràng buộc này; không tắt verify_at_hash để né lỗi. Thiếu/sai token khi có at_hash bị từ chối trước khi tạo session. Access token chỉ dùng trong callback, không lưu/log. Private key hỗ trợ PEM nhiều dòng hoặc escaped newline; lỗi cấu hình trả thông báo503 không chứa key.
+
+## ADR — OLED tùy chọn, không chặn safety loop
+
+SSD1306 I²C128×64 chạy trong task riêng ưu tiên0 với Wire timeout50ms và queue snapshot POD một phần tử; main loop không thực hiện I²C. Không chia sẻ Engine, Preferences hoặc String giữa task OLED và task sở hữu chúng. Thiếu OLED/không ACK không đổi mode, không mở van, không xóa khóa. Phần hiển thị dùng Adafruit phiên bản ghim và formatter thuần C++ kiểm thử native.
+
+Chân SDA/SCL từ catalog: C3 5/6 tránh strapping8/9 và USB18/19; ESP32 21/22; S2/S3 8/9. Không tái sử dụng chân valve/ADC/setup/BOOT. GPIO5/6 của C3 vì vậy không gắn flow/leak sensor tham chiếu tùy chọn cùng lúc. OLED hiện dữ liệu vận hành và SSID/IP AP, không hiện password/proof/token. Chỉ số ẩm tương đối và commanded valve state được ghi rõ; trạng thái stale không biến thành trạng thái hiện tại. Kiểm thử bus giả không thay nghiệm thu phần cứng.

@@ -35,4 +35,8 @@ Source directory cũ được giữ để tương thích công cụ; bốn envir
 
 Onboarding nhận các prefix ESP32-, ESP32C3-, ESP32S2-, ESP32S3- với proof riêng. Dashboard USB báo board_id/pins để trang cấu hình không gợi ý nhầm GPIO4 cho mọi board. Domain và quyền sở hữu vẫn theo sg.h2t.dev, ticket hardware-bound, không đổi ownership khi reset.
 
+## OLED tùy chọn
+
+SSD1306 I²C 0.96inch128×64 dùng chung source cho cả bốn profile. SDA/SCL: C3GPIO5/6, ESP32GPIO21/22, S2/S3GPIO8/9; VCC3V3 và GND chung. Sơ đồ `/flash` có tab OLED, dashboard USB báo trạng thái. Xem [hướng dẫn OLED](oled-ssd1306.md) trước khi đấu. Chưa HARDWARE_VERIFIED.
+
 Chỉ BUILD_VERIFIED/TEST_VERIFIED/SIMULATION_VERIFIED. Chưa flash board, chưa đo ADC/driver, chưa thử radio/USB/reset thực trên bốn dòng; không có HARDWARE_VERIFIED.

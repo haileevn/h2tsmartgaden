@@ -55,6 +55,7 @@ class Onboarding {
    res["setup_active"]=active.load();res["telemetry_seconds"]=telemetrySeconds.load();
    res["mqtt"]=mqttConnected.load();res["label"]=profile["label"]|"H2T Smart Pot";
    res["journal_ready"]=journalReady.load();res["firmware"]="H2T V5 · " H2T_CHIP_FAMILY;res["board_id"]=H2T_PROFILE_ID;res["setup_pin"]=H2T_SETUP_PIN;res["soil_pin"]=H2T_SOIL_ADC;res["valve_pin"]=H2T_VALVE_PIN;
+   res["oled_connected"]=oledAddress.load()!=0;res["oled_address"]=oledAddress.load();res["oled_sda"]=H2T_OLED_SDA;res["oled_scl"]=H2T_OLED_SCL;
    if(usb&&active.load()){res["setup_ssid"]="H2T-Setup-"+hardwareId.substring(hardwareId.length()-6);res["setup_password"]=setupPassword;}
    return;
   }
@@ -142,6 +143,7 @@ class Onboarding {
 public:
  std::atomic<bool> active{false},mqttConnected{false},journalReady{false},publishNow{false};
  std::atomic<uint32_t> telemetrySeconds{60};
+ std::atomic<uint8_t> oledAddress{0};
  bool credentialsChanged=false;
  void requestSetup(){requested.store(true);}
  String cloud(){return store.getString("cloud");}

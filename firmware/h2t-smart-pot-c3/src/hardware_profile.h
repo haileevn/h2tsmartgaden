@@ -5,6 +5,8 @@ struct HardwareProfile {
  int soilAdc = H2T_SOIL_ADC;
  int valve = H2T_VALVE_PIN;
  int button = H2T_SETUP_PIN;
+ int oledSda = H2T_OLED_SDA;
+ int oledScl = H2T_OLED_SCL;
  bool activeHigh = true;
  int adcBits = 12;
  int adcMaximum = 4095;
