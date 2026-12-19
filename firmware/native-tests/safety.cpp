@@ -23,5 +23,7 @@ int main(){
  {Fixture f;assert(f.engine.start(1));f.engine.stop(2);auto setup=f.config;setup.mode=h2t::Mode::Disabled;assert(f.engine.configure(setup));f.engine.sample(20,true,2000);f.engine.tick(2000);assert(!f.engine.start(2000,true,true,true,true));assert(!f.valve.open);assert(f.engine.configure(f.config));f.engine.tick(2001);assert(!f.valve.open);}
  // Setup cannot clear an emergency lock, including after restoring the old mode.
  {Fixture f;f.engine.emergency(1);f.engine.stop(2);auto setup=f.config;setup.mode=h2t::Mode::Disabled;assert(f.engine.configure(setup));assert(f.engine.configure(f.config));f.engine.sample(20,true,2000);assert(!f.engine.start(2000,true,true));assert(f.store.lock&&!f.valve.open);}
- std::cout<<"16 native safety scenarios passed\n";
+ // After the setup window closes, SEMI_AUTO can ask for a fresh approval after cooldown.
+ {Fixture f;f.config.mode=h2t::Mode::SemiAuto;f.engine.configure(f.config);f.engine.tick(1);f.engine.stop(2);auto setup=f.config;setup.mode=h2t::Mode::Disabled;f.engine.configure(setup);f.engine.tick(100);assert(!f.valve.open);f.engine.configure(f.config);f.engine.tick(100);assert(f.engine.state()==h2t::State::Stopped);f.engine.sample(20,true,1002);f.engine.tick(1002);assert(f.engine.state()==h2t::State::WaitingApproval&&!f.valve.open);assert(f.engine.start(1003,true));}
+ std::cout<<"17 native safety scenarios passed\n";
 }

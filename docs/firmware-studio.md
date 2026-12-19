@@ -33,3 +33,28 @@ Mật khẩu router chỉ đi browser→USB/AP→ESP32, không gửi API H2T. Cl
 Coolify redeploy nhánh main để chạy migration0007 và cập nhật web/API/private firmware packages. Không thêm env mới. Giữ database/secrets/volumes hiện có. Sau redeploy, nạp firmware mới đúng board để có RPC Studio và Wi-Fi trial; không xóa NVS.
 
 Kiểm thử frontend/backend, native policy, bốn target firmware và browser với USB/AP mô phỏng được ghi trong IMPLEMENTATION_STATUS.md. Chưa HARDWARE_VERIFIED: chưa kiểm tra radio đổi kênh, NVS power-cut và timing thật trên box. Không mở van thật trong phiên phát triển.
+
+## Nút tưới và đèn trên nút
+
+Nút 4 chân có **hai chân tiếp điểm thường hở** và **hai chân nguồn LED riêng**. Nhấn ngắn duyệt tưới khi SEMI_AUTO đang chờ approval; firmware vẫn kiểm tra hiệu chuẩn, commissioning, cảm biến, khóa và ngân sách. Giữ khoảng 3 giây đến khi đèn chớp nhanh để cấu hình Wi-Fi; giữ nguyên tài khoản và dữ liệu. Nhấn khi đang tưới vẫn là dừng khẩn, không tự xóa khóa an toàn.
+
+LED 12–24V cần **driver MOSFET/transistor riêng, nhận logic 3.3V active HIGH**. GPIO chỉ nối IN driver; LED+ về nguồn DC riêng 12V tham chiếu, LED− về Drain/OUT−; Source/GND về GND chung ESP32 và âm nguồn LED. Không nối 12–24V trực tiếp GPIO, không lấy nguồn LED từ board hoặc OUT van. Model/dòng LED chưa xác minh nên cần chọn driver/pull-down theo datasheet, không dùng relay cơ để chớp nhanh.
+
+| Profile | Hai tiếp điểm nút | IN driver LED |
+|---|---|---|
+| C3 Super Mini | GPIO4 ↔ GND | GPIO10 |
+| ESP32 WROOM-32 | GPIO27 ↔ GND | GPIO25 |
+| S2 Saola-1 | GPIO17 ↔ GND | GPIO18 |
+| S3 DevKitC-1 N8 | GPIO17 ↔ GND | GPIO18 |
+
+GPIO là tên tín hiệu, không phải số thứ tự chân. Sơ đồ chức năng theo catalog tại /flash; chưa kiểm chứng điện trên board thật.
+
+| Đèn | Ý nghĩa | OLED |
+|---|---|---|
+| Chớp nhanh, 4 lần/giây | Chờ cấu hình Wi-Fi | WiFi:SETUP LED:NHANH |
+| Chớp chậm, 1 lần/giây | Đang thử/kết nối Wi-Fi | WiFi:CHO LED:CHAM |
+| Sáng liên tục | Wi-Fi đã kết nối | WiFi:OK LED:SANG |
+
+Sau khi lưu thành công, AP vẫn mở trong thời gian còn lại để nhận kết quả; LED đã sáng liên tục. Nếu thử thất bại, LED trở lại chớp nhanh để nhập lại; cấu hình cũ vẫn được giữ. Wi-Fi kết nối không khẳng định MQTT/server đã kết nối: MQTT được báo riêng. OLED vẫn hiện chỉ số độ ẩm sau hiệu chuẩn nếu mẫu hợp lệ/mới; lỗi hoặc dữ liệu cũ được báo rõ.
+
+Redeploy web từ GitHub rồi nạp gói đúng board tại /flash, giữ NVS. Ngắt nguồn van/LED trước thao tác đấu hoặc nạp. Tính năng này không cần thêm biến môi trường hoặc migration.

@@ -1,6 +1,6 @@
 export type DeviceStatus = {
   board_id?:string;setup_pin?:number;soil_pin?:number;valve_pin?:number;
-  oled_connected?:boolean;oled_address?:number;oled_sda?:number;oled_scl?:number;
+  oled_connected?:boolean;oled_address?:number;oled_sda?:number;oled_scl?:number;led_pin?:number;led_pattern?:string;
   studio_supported?:boolean;studio_config?:import('./studio-config').StudioConfig;
   wifi_change?:'IDLE'|'CONNECTING'|'CONNECTED'|'FAILED';wifi_message?:string;
   hardware_id: string; server_url: string; wifi: string; ssid: string; cloud: string;

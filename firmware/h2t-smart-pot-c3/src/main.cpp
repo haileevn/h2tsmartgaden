@@ -11,6 +11,7 @@
 #include "offline_journal.h"
 #include "onboarding.h"
 #include "oled_display.h"
+#include "../../shared/device_button.h"
 #include <esp_partition.h>
 #include "../../shared/irrigation_engine.h"
 
@@ -39,6 +40,8 @@ uint32_t journalDrops=0;
 uint32_t eventSequence=0;
 QueueHandle_t displaySafetyQueue=nullptr,displayNetworkQueue=nullptr;
 uint32_t lastDisplay=0;
+h2t::DeviceButton physicalButton;
+h2t::ConnectionBlink statusBlink;
 
 // Safety loop only copies bounded POD data into a one-slot queue, with no wait.
 void queueDisplay(uint32_t now){
@@ -47,7 +50,7 @@ void queueDisplay(uint32_t now){
  h2t::DisplaySafety safety;
  safety.capturedAt=now;safety.sampledAt=lastSample;safety.moisture=moisture;
  safety.calibrated=config.calibrated;safety.commissioned=config.commissioned;
- safety.sensorValid=sensorValid;safety.setup=onboarding.active.load();
+ safety.sensorValid=sensorValid;safety.setup=onboarding.setupActive();
  safety.valveCommand=engine->open();safety.mode=config.mode;safety.state=engine->state();
  safety.staleMs=config.staleMs;
  snprintf(safety.reason,sizeof(safety.reason),"%.31s",engine->reason());
@@ -102,7 +105,7 @@ void networkTask(void*){
   onboarding.mqttConnected.store(mqtt.connected());
   if(displayNetworkQueue&&uint32_t(millis()-displayPublished)>=500){
    displayPublished=millis();h2t::DisplayNetwork net;net.capturedAt=displayPublished;
-   net.wifi=WiFi.status()==WL_CONNECTED;net.mqtt=mqtt.connected();net.paired=!deviceId.isEmpty();net.preferences=onboarding.displayPreferencesSnapshot();
+   net.wifi=WiFi.status()==WL_CONNECTED;net.mqtt=mqtt.connected();net.paired=!deviceId.isEmpty();net.indicator=onboarding.indicatorSnapshot(net.wifi);net.preferences=onboarding.displayPreferencesSnapshot();
    String ip=net.wifi?WiFi.localIP().toString():"--";snprintf(net.ip,sizeof(net.ip),"%.15s",ip.c_str());
    xQueueOverwrite(displayNetworkQueue,&net);
   }
@@ -155,6 +158,7 @@ int reserveCommand(const String& id,double expires,time_t clock){
 void setup(){
  // Drive safe before reading any settings or connecting to a network.
  digitalWrite(hardware.valve,hardware.activeHigh?LOW:HIGH);pinMode(hardware.valve,OUTPUT);pinMode(hardware.button,INPUT_PULLUP);
+ if(hardware.statusLed>=0){digitalWrite(hardware.statusLed,LOW);pinMode(hardware.statusLed,OUTPUT);}
  Serial.begin(115200);analogReadResolution(hardware.adcBits);prefs.begin("h2t",false);mountJournal();
  engine=new h2t::Engine(safety,valve);engine->boot(prefs.getBool("lock",false),prefs.getUInt("budget",0),prefs.isKey("budget"));
  config.calibrated=prefs.isKey("dry_adc")&&prefs.isKey("wet_adc");config.commissioned=prefs.getBool("commissioned",false);config.offlineAuto=prefs.getBool("offline_auto",false);
@@ -170,12 +174,14 @@ void setup(){
 }
 void loop(){
  uint32_t now=millis();esp_task_wdt_reset();
- if(digitalRead(hardware.button)==LOW&&engine->open())engine->emergency(now);
- static uint32_t buttonSince=0;static bool buttonTriggered=false,wasSetup=false;
+ static bool wasSetup=false;
  bool pressed=digitalRead(hardware.button)==LOW;
- if(pressed){if(!buttonSince)buttonSince=now;if(!buttonTriggered&&uint32_t(now-buttonSince)>=3000){onboarding.requestSetup();buttonTriggered=true;}}
- else {buttonSince=0;buttonTriggered=false;}
- bool inSetup=onboarding.active.load();
+ // Preserve the existing immediate emergency stop while a pulse is active.
+ if(pressed&&engine->open())engine->emergency(now);
+ auto gesture=physicalButton.tick(pressed,now);
+ if(gesture==h2t::ButtonGesture::Hold)onboarding.requestSetup();
+ h2t::approvePhysicalButton(gesture,*engine,config.mode,onboarding.setupActive(),now);
+ bool inSetup=onboarding.setupActive();
  if(inSetup&&!wasSetup){engine->stop(now);h2t::Config blocked=config;blocked.mode=h2t::Mode::Disabled;engine->configure(blocked);}
  if(!inSetup&&wasSetup)engine->configure(config);
  wasSetup=inSetup;
@@ -203,6 +209,7 @@ void loop(){
   else if(day>previous&&engine->newDay(true))prefs.putUInt("budget_day",day);
  }
  engine->tick(now,WiFi.status()==WL_CONNECTED);
+ if(hardware.statusLed>=0){auto indicator=onboarding.indicatorSnapshot(WiFi.status()==WL_CONNECTED);digitalWrite(hardware.statusLed,statusBlink.level(indicator,now)?HIGH:LOW);}
  queueDisplay(now);
  if(!activeCommand.isEmpty()&&(engine->state()==h2t::State::Completed||engine->state()==h2t::State::Fault||engine->state()==h2t::State::Locked||engine->state()==h2t::State::Stopped)){acknowledge(activeCommand.c_str(),engine->state()==h2t::State::Completed?"COMPLETED":"FAILED");for(int i=0;i<32;++i)if(ledger[i].id==activeCommand){ledger[i].status=engine->state()==h2t::State::Completed?"COMPLETED":"FAILED";saveLedger(i);}
  activeCommand="";}

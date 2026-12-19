@@ -126,7 +126,9 @@ public:
       pulse(now);
     } else if ((state_ == State::Idle || state_ == State::Completed) && cfg_.mode == Mode::Auto && (networkOnline || cfg_.offlineAuto)) {
       start(now);
-    } else if (state_ == State::Idle && cfg_.mode == Mode::SemiAuto && fresh(now) && moisture_ < cfg_.start) {
+    } else if ((state_ == State::Idle || state_ == State::Stopped) && cfg_.mode == Mode::SemiAuto &&
+               fresh(now) && moisture_ < cfg_.start &&
+               (!everCompleted_ || uint32_t(now - ended_) >= cfg_.cooldownMs)) {
       state_ = State::WaitingApproval;
     }
   }

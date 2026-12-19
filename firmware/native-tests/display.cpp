@@ -11,14 +11,15 @@ int main() {
   safety.mode = h2t::Mode::SemiAuto; safety.state = h2t::State::WaitingApproval;
   safety.moisture = 25;
   network.wifi = network.mqtt = network.paired = true;
+  network.indicator=h2t::ConnectionIndicator::Connected;
   std::strcpy(network.ip, "192.168.1.50");
   auto frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
   assert(std::strcmp(frame.lines[1], "Do am: 25% (index)") == 0);
-  assert(std::strcmp(frame.lines[2], "WiFi:OK MQTT:OK") == 0);
+  assert(std::strcmp(frame.lines[2], "WiFi:OK LED:SANG") == 0);
   assert(std::strcmp(frame.lines[3], "IP:192.168.1.50") == 0);
   assert(std::strcmp(frame.lines[4], "Mode:SEMI_AUTO") == 0);
   assert(std::strcmp(frame.lines[5], "Van lenh:OFF") == 0);
-  assert(std::strcmp(frame.lines[6], "WAIT APPROVAL") == 0);
+  assert(std::strcmp(frame.lines[6], "WAIT APPROVAL MQTT:OK") == 0);
 
   safety.calibrated = false;
   frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
@@ -33,13 +34,23 @@ int main() {
   safety.moisture = 0; safety.capturedAt = 20000;
   frame = h2t::displayFrame(safety, network, "ABCDEF", 20001);
   assert(std::strcmp(frame.lines[1], "Do am: LOI / CU") == 0);
-  assert(std::strcmp(frame.lines[2], "WiFi:? MQTT:?") == 0);
+  assert(std::strcmp(frame.lines[2], "WiFi:? LED:KHONG RO") == 0);
 
   safety.capturedAt = safety.sampledAt = network.capturedAt = 100;
   safety.setup = true;
+  network.indicator=h2t::connectionIndicator(true,true);
   frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
+  assert(std::strcmp(frame.lines[2], "WiFi:SETUP LED:NHANH") == 0);
   assert(std::strcmp(frame.lines[3], "IP:192.168.4.1") == 0);
   assert(std::strcmp(frame.lines[4], "Mode:DISABLED") == 0);
+  assert(std::strcmp(frame.lines[7], "H2T-Setup-ABCDEF") == 0);
+  network.indicator=h2t::connectionIndicator(true,true,true,h2t::SetupConnectionPhase::TryingNetwork);
+  frame=h2t::displayFrame(safety,network,"ABCDEF",200);
+  assert(std::strcmp(frame.lines[2], "WiFi:CHO LED:CHAM") == 0);
+  assert(std::strcmp(frame.lines[1], "Do am: 0% (index)") == 0);
+  network.indicator=h2t::connectionIndicator(true,true,true,h2t::SetupConnectionPhase::AcceptedNetwork);
+  frame=h2t::displayFrame(safety,network,"ABCDEF",200);
+  assert(std::strcmp(frame.lines[2], "WiFi:OK LED:SANG") == 0);
   assert(std::strcmp(frame.lines[7], "H2T-Setup-ABCDEF") == 0);
   safety.state = h2t::State::Locked;
   std::strcpy(safety.reason, "SENSOR_INVALID_OR_STALE");
@@ -59,7 +70,7 @@ int main() {
   safety.setup = false; safety.state = h2t::State::Idle;
   frame = h2t::displayFrame(safety, network, "ABCDEF", 100);
   assert(std::strcmp(frame.lines[1], "Do am: 0% (index)") == 0);
-  assert(std::strcmp(frame.lines[2], "WiFi:OK MQTT:OK") == 0);
+  assert(std::strcmp(frame.lines[2], "WiFi:OK LED:SANG") == 0);
   for (const auto& row : frame.lines) assert(std::strlen(row) <= 21);
   std::strcpy(network.preferences.title,"MY H2T BOX");
   std::strcpy(network.preferences.footer,"LIVING ROOM");

@@ -167,3 +167,15 @@ Khách đổi Wi-Fi bằng giữ Setup3giây, nối AP riêng, mở192.168.4.1 v
 Đã đạt81Pytest,53Vitest,TypeScript,Ruff, web production build; native safety/OLED/Wi-Fi policy và bốn PlatformIO targets. Migration0007 chạy trên database PostgreSQL riêng: h2t_app không có quyền bảng Studio, h2t_worker có quyền quản trị. 8Playwright với PostgreSQL thật/USB và AP mô phỏng đã qua: quyền Studio thường/granted/admin, server save/JSON guard/USB ACK, đổi Wi-Fi paired không ticket và thất bại giữ mạng cũ, setup và bốn board flash regression. Ảnh desktop/mobile tại docs/verification/admin-firmware-studio-*.png và box-wifi-reconnect-mobile.png. Chưa HARDWARE_VERIFIED; không mở USB, nạp board hoặc mở van thật. Chưa radio chuyển kênh/NVS power-cut/timing thật.
 
 Release cuối sau kiểm tra ngắt station cũ: h2t-smart-pot-c3 `45d3bb48d60ef81d`, h2t-smart-pot-esp32 `df2af1eb9f482020`, h2t-smart-pot-s2 `c31f34ce118f0977`, h2t-smart-pot-s3 `3229bd0eb727c4b9`. Manifest giữ hardware_verified=false.
+
+## Nút tưới / Wi-Fi, LED và OLED — 2026-12-19
+
+Nút 4 chân có debounce 40 ms: nhấn ngắn chỉ approval khi đang SEMI_AUTO/WAITING_APPROVAL, giữ 3 giây mở cấu hình Wi-Fi 10 phút. Nút đang tưới vẫn emergency stop và giữ khóa an toàn hiện có. Yêu cầu Setup chặn engine ngay cả khi network task đang bận. Đổi Wi-Fi giữ nguyên tenant, cloud credentials, hiệu chuẩn, budget và emergency lock. Sau Setup, SEMI_AUTO có thể chờ approval mới khi đủ cooldown, không tự mở van.
+
+Hai chân tiếp điểm nối setup_button ↔ GND; hai chân LED tách riêng. LED 12–24V qua MOSFET/transistor driver riêng, IN logic 3.3V active HIGH và mass chung. Catalog: C3 GPIO10, ESP32 GPIO25, S2/S3 GPIO18. Chưa chốt model/dòng/rating driver hoặc đo board thật.
+
+LED và OLED dùng cùng phân loại: nhanh 4 Hz khi chờ cấu hình, chậm 1 Hz khi thử/kết nối, sáng liên tục khi Wi-Fi kết nối. AP vẫn có thể mở sau thành công để nhận kết quả; không làm LED tiếp tục chớp nhanh. OLED giữ độ ẩm hợp lệ/mới và ưu tiên khóa/lỗi. /flash có tab LED, bảng/SVG driver; /setup và Studio báo LED.
+
+Đã chạy thành công 81 Pytest, 53 Vitest, TypeScript, Ruff; native safety 17 scenario và button/LED/display/OLED/wifi tests. Next production build và bốn target PlatformIO thành công. Chưa HARDWARE_VERIFIED: cần đo module LED/driver, OLED, GPIO, radio và NVS power-cut; chưa nạp USB hay mở van thật.
+
+SIMULATION_VERIFIED bổ sung: 8 Playwright trên web/API localhost với SQLite tạm, gồm bốn board, download binary/SVG, admin-only Studio, USB ACK và đổi Wi-Fi/retry. USB và AP radio mô phỏng; chưa dùng Postgres/RLS trong lượt browser này. 14 test package/quyền/Studio được chạy lại trên gói cuối.

@@ -14,6 +14,7 @@
 #include "studio_profile.h"
 #include "../../shared/wifi_change.h"
 #include "../../shared/irrigation_engine.h"
+#include "../../shared/connection_indicator.h"
 
 // Owned by the network task. Only atomic flags are shared with the safety loop.
 class Onboarding {
@@ -23,6 +24,7 @@ class Onboarding {
  String hardwareId,setupPassword,factorySecret,line,cloudState="Chờ Wi-Fi";
  uint32_t setupUntil=0,wifiRetry=0,bootstrapRetry=0;
  bool ap=false,reconnect=false,scanStarted=false,timeStarted=false,serialOverflow=false;
+ std::atomic<h2t::SetupConnectionPhase> setupPhase{h2t::SetupConnectionPhase::AwaitingInput};
  std::atomic<bool> requested{false};
  h2t::DisplayPreferences displayPrefs;
  h2t::WifiTrial wifiTrial;
@@ -46,7 +48,7 @@ class Onboarding {
   WiFi.softAP(("H2T-Setup-"+hardwareId.substring(hardwareId.length()-6)).c_str(),setupPassword.c_str(),1,false,2);
   dns.start(53,"*",WiFi.softAPIP());web.begin();ap=true;
  }
- void open(){setupUntil=millis()+600000;active.store(true);if(!ap)portal();}
+ void open(){setupUntil=millis()+600000;setupPhase.store(wifiTrial.running()||startWifiPending?h2t::SetupConnectionPhase::TryingNetwork:h2t::SetupConnectionPhase::AwaitingInput);active.store(true);if(!ap)portal();}
  void handleHttp(const String& method){
   if(!authorized()){web.send(403,"application/json","{\"error\":\"Mã cài đặt hoặc cửa sổ cài đặt không hợp lệ\"}");return;}
   JsonDocument req,res;
@@ -63,7 +65,8 @@ class Onboarding {
    res["setup_active"]=active.load();res["telemetry_seconds"]=telemetrySeconds.load();
    res["mqtt"]=mqttConnected.load();res["label"]=profile["label"]|"H2T Smart Pot";
    res["journal_ready"]=journalReady.load();res["firmware"]="H2T V5 · " H2T_CHIP_FAMILY;res["board_id"]=H2T_PROFILE_ID;res["setup_pin"]=H2T_SETUP_PIN;res["soil_pin"]=H2T_SOIL_ADC;res["valve_pin"]=H2T_VALVE_PIN;
-   res["oled_connected"]=oledAddress.load()!=0;res["oled_address"]=oledAddress.load();res["oled_sda"]=H2T_OLED_SDA;res["oled_scl"]=H2T_OLED_SCL;
+   auto indicator=indicatorSnapshot(WiFi.status()==WL_CONNECTED);
+   res["oled_connected"]=oledAddress.load()!=0;res["oled_address"]=oledAddress.load();res["oled_sda"]=H2T_OLED_SDA;res["oled_scl"]=H2T_OLED_SCL;res["led_pin"]=H2T_STATUS_LED_PIN;res["led_pattern"]=h2t::connectionLabel(indicator);
    res["wifi_change"]=wifiPhase;res["wifi_message"]=wifiMessage;res["studio_supported"]=true;
    JsonDocument studio;if(!deserializeJson(studio,store.getString("studio"))&&validStudio(studio)){res["label"]=studio["label"];if(usb)res["studio_config"]=studio;}
    if(usb&&active.load()){res["setup_ssid"]="H2T-Setup-"+hardwareId.substring(hardwareId.length()-6);res["setup_password"]=setupPassword;}
@@ -122,13 +125,13 @@ class Onboarding {
   profile["ssid"]=ssid;profile["wifi_pass"]=password;
   String raw;serializeJson(profile,raw);
   if((!ticket.isEmpty()&&!save("ticket",ticket))||!save("wifi_pending",raw)){res["error"]="Không lưu được cấu hình thử";return;}
-  pendingWifiRaw=raw;startWifiPending=true;wifiPhase="CONNECTING";wifiMessage="Đang thử mạng mới trong 30 giây; mạng cũ vẫn được giữ";
+  pendingWifiRaw=raw;startWifiPending=true;wifiPhase="CONNECTING";setupPhase.store(h2t::SetupConnectionPhase::TryingNetwork);wifiMessage="Đang thử mạng mới trong 30 giây; mạng cũ vẫn được giữ";
   res["saved"]=true;res["wifi_change"]=wifiPhase;
  }
  void startWifiTrial(){
   JsonDocument candidate;if(deserializeJson(candidate,pendingWifiRaw)){store.remove("wifi_pending");return;}
   candidateSsid=candidate["ssid"]|"";
-  WiFi.disconnect();wifiTrial.start(millis());wifiPhase="CONNECTING";
+  WiFi.disconnect();wifiTrial.start(millis());wifiPhase="CONNECTING";setupPhase.store(h2t::SetupConnectionPhase::TryingNetwork);
  }
  void tickWifiTrial(){
   if(!wifiTrial.running())return;
@@ -142,9 +145,9 @@ class Onboarding {
   bool committed=connected&&save("profile",pendingWifiRaw);
   if(committed){
    JsonDocument profile;deserializeJson(profile,pendingWifiRaw);telemetrySeconds.store(profile["telemetry_seconds"]|60);loadStudio();
-   wifiPhase="CONNECTED";wifiMessage="Đã kết nối và lưu Wi-Fi mới. Thiết bị vẫn thuộc tài khoản cũ.";publishNow.store(true);
+   wifiPhase="CONNECTED";setupPhase.store(h2t::SetupConnectionPhase::AcceptedNetwork);wifiMessage="Đã kết nối và lưu Wi-Fi mới. Thiết bị vẫn thuộc tài khoản cũ.";publishNow.store(true);
   }else{
-   wifiPhase="FAILED";wifiMessage=connected?"Không lưu được Wi-Fi; đã giữ cấu hình cũ":"Chưa kết nối được. Kiểm tra mật khẩu/mạng 2.4 GHz; cấu hình cũ vẫn còn.";
+   wifiPhase="FAILED";setupPhase.store(h2t::SetupConnectionPhase::AwaitingInput);wifiMessage=connected?"Không lưu được Wi-Fi; đã giữ cấu hình cũ":"Chưa kết nối được. Kiểm tra mật khẩu/mạng 2.4 GHz; cấu hình cũ vẫn còn.";
    connectWifi();
   }
   store.remove("wifi_pending");pendingWifiRaw="";candidateSsid="";
@@ -198,6 +201,10 @@ public:
  std::atomic<uint8_t> oledAddress{0};
  bool credentialsChanged=false;
  void requestSetup(){requested.store(true);}
+ bool setupActive() const {return active.load()||requested.load();}
+ h2t::ConnectionIndicator indicatorSnapshot(bool wifi) const {
+  return h2t::connectionIndicator(setupActive(),wifi,true,requested.load()?h2t::SetupConnectionPhase::AwaitingInput:setupPhase.load());
+ }
  String cloud(){return store.getString("cloud");}
  h2t::DisplayPreferences displayPreferencesSnapshot() const{return displayPrefs;}
  void begin(){
@@ -230,7 +237,8 @@ public:
   pendingWifiRaw=store.getString("wifi_pending");if(!pendingWifiRaw.isEmpty()){startWifiPending=true;open();}else connectWifi();
  }
  void tick(){
-  if(requested.exchange(false))open();
+  // Publish active before clearing requested so the safety loop never sees a gap.
+  if(requested.load()){open();requested.store(false);}
   serial();
   if(active.load()&&int32_t(millis()-setupUntil)>=0){active.store(false);dns.stop();web.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);ap=false;}
   if(ap){dns.processNextRequest();web.handleClient();}

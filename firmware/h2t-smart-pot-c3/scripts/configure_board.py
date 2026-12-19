@@ -13,7 +13,7 @@ if env.subst("$BOARD") != profile["build_profile"]:
 generated = Path(env.subst("$BUILD_DIR")) / "generated"
 generated.mkdir(parents=True, exist_ok=True)
 pins = profile["pins"]
-gpio_values = [pins[key] for key in ("soil_adc", "valve", "setup_button", "boot", "oled_sda", "oled_scl")]
+gpio_values = [pins[key] for key in ("soil_adc", "valve", "setup_button", "boot", "oled_sda", "oled_scl", "status_led")]
 if len(set(gpio_values)) != len(gpio_values):
     raise ValueError("OLED I2C pins conflict with another hardware function")
 header = (
@@ -26,6 +26,7 @@ header = (
             f"#define H2T_SOIL_ADC {pins['soil_adc']}",
             f"#define H2T_VALVE_PIN {pins['valve']}",
             f"#define H2T_SETUP_PIN {pins['setup_button']}",
+            f"#define H2T_STATUS_LED_PIN {pins['status_led']}",
             f"#define H2T_OLED_SDA {pins['oled_sda']}",
             f"#define H2T_OLED_SCL {pins['oled_scl']}",
         ]

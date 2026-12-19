@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cmath>
 #include "irrigation_engine.h"
+#include "connection_indicator.h"
 
 namespace h2t {
 // Value-only snapshots; display code never reads or mutates the live Engine.
@@ -26,6 +27,7 @@ struct DisplaySafety {
 struct DisplayNetwork {
   uint32_t capturedAt = 0;
   bool wifi = false, mqtt = false, paired = false;
+  ConnectionIndicator indicator = ConnectionIndicator::Unknown;
   char ip[16] = "";
   DisplayPreferences preferences;
 };
@@ -75,8 +77,7 @@ inline DisplayFrame displayFrame(const DisplaySafety& safety, const DisplayNetwo
            uint32_t(now - safety.sampledAt) > safety.staleMs) line(1, "Do am: LOI / CU");
   else std::snprintf(frame.lines[1], sizeof(frame.lines[1]), "Do am: %.0f%% (index)", double(safety.moisture));
   bool netFresh = uint32_t(now - net.capturedAt) <= 10000;
-  std::snprintf(frame.lines[2], sizeof(frame.lines[2]), "WiFi:%s MQTT:%s",
-    netFresh ? (net.wifi ? "OK" : "--") : "?", netFresh ? (net.mqtt ? "OK" : "--") : "?");
+  line(2, connectionLabel(netFresh ? net.indicator : ConnectionIndicator::Unknown));
   std::snprintf(frame.lines[3], sizeof(frame.lines[3]), "IP:%.15s",
     safety.setup ? "192.168.4.1" : (netFresh && net.wifi ? net.ip : "--"));
   if (!net.preferences.showIp && !safety.setup) frame.lines[3][0] = '\0';
@@ -91,6 +92,8 @@ inline DisplayFrame displayFrame(const DisplaySafety& safety, const DisplayNetwo
     std::snprintf(frame.lines[7], sizeof(frame.lines[7]), "H2T-Setup-%.6s", suffix);
   } else {
     line(6, !safety.calibrated ? "CAN HIEU CHUAN" : !safety.commissioned ? "CAN COMMISSIONING" : displayState(safety.state));
+    if (safety.calibrated && safety.commissioned)
+      std::snprintf(frame.lines[6], sizeof(frame.lines[6]), "%.13s MQTT:%s", displayState(safety.state), netFresh ? (net.mqtt ? "OK" : "--") : "?");
     line(7, !netFresh ? "CHO TRANG THAI MANG" : net.paired ? net.preferences.footer : "CHUA GHEP TAI KHOAN");
   }
   return frame;

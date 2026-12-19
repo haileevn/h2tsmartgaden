@@ -19,9 +19,15 @@ for(const board of boards){
   fireEvent.click(screen.getByRole('button',{name:'OLED SSD1306'}));
   expect(screen.getByRole('button',{name:'OLED SSD1306'}).getAttribute('aria-pressed')).toBe('true');
   const groups=container.querySelectorAll('svg > g > g[opacity]');
-  expect(groups).toHaveLength(4);
+  expect(groups).toHaveLength(5);
   expect(groups[3].getAttribute('opacity')).toBe('1');
   expect(groups[0].getAttribute('opacity')).toBe('0.16');
+  const led=screen.getByRole('row',{name:/LED nút · IN driver riêng/});
+  expect(within(led).getByText(`GPIO${board.pins.status_led}`)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'LED nút 12–24V'}));
+  expect(groups[4].getAttribute('opacity')).toBe('1');
+  expect(groups[3].getAttribute('opacity')).toBe('0.16');
+  expect(diagram.getAttribute('aria-label')).toContain(`LED driver GPIO${board.pins.status_led}`);
   expect(within(diagram).getByText('3V3 · cùng ESP32')).toBeTruthy();
   expect(within(diagram).getByText('100 kHz · 0x3C / 0x3D · logic 3.3V')).toBeTruthy();
  });

@@ -40,3 +40,7 @@ Onboarding nhận các prefix ESP32-, ESP32C3-, ESP32S2-, ESP32S3- với proof r
 SSD1306 I²C 0.96inch128×64 dùng chung source cho cả bốn profile. SDA/SCL: C3GPIO5/6, ESP32GPIO21/22, S2/S3GPIO8/9; VCC3V3 và GND chung. Sơ đồ `/flash` có tab OLED, dashboard USB báo trạng thái. Xem [hướng dẫn OLED](oled-ssd1306.md) trước khi đấu. Chưa HARDWARE_VERIFIED.
 
 Chỉ BUILD_VERIFIED/TEST_VERIFIED/SIMULATION_VERIFIED. Chưa flash board, chưa đo ADC/driver, chưa thử radio/USB/reset thực trên bốn dòng; không có HARDWARE_VERIFIED.
+
+## Nút tưới có LED 12–24V
+
+Catalog có thêm `status_led`: C3 GPIO10, ESP32 GPIO25, S2/S3 GPIO18. Đây là chân IN driver bán dẫn logic 3.3V riêng; không cấp đèn trực tiếp bằng GPIO. Hai tiếp điểm nút vẫn nối setup GPIO về GND. Sơ đồ /flash có tab **LED nút 12–24V**; xem [hướng dẫn nút/driver](firmware-studio.md#nút-tưới-và-đèn-trên-nút). Chưa HARDWARE_VERIFIED.

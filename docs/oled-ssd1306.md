@@ -28,11 +28,11 @@ GPIO là tên tín hiệu, không phải vị trí chân trên header. Trên C3,
 ```text
 H2T SMART GARDEN
 Do am: 25% (index)
-WiFi:OK MQTT:OK
+WiFi:OK LED:SANG
 IP:192.168.1.50
 Mode:SEMI_AUTO
 Van lenh:OFF
-WAIT APPROVAL
+WAIT APPROVAL MQTT:OK
 sg.h2t.dev
 ```
 
@@ -47,3 +47,5 @@ OLED là ngõ ra tùy chọn, không có thao tác mở van hoặc xóa khóa. T
 Thư viện được ghim trong `platformio.ini`: Adafruit BusIO1.17.2, GFX1.12.1 và SSD1306 2.5.13. Bốn environment dùng chung source và safety engine. Binary/manifest mới vẫn qua API kiểm tra quyền, không nằm trong web public.
 
 BUILD_VERIFIED: bốn target PlatformIO và Next.js production build. TEST_VERIFIED: formatter cho invalid/stale/setup/lock/rollover, driver với bus giả cho absent/disconnect/retry/địa chỉ/allocation failure, kiểm thử bảng/sơ đồ bốn board và kiểm thử package/quyền hiện có. Không coi bus giả là đo timing hoặc thử USB/điện thực. Chưa HARDWARE_VERIFIED: cần kiểm tra màn hình thật, pull-up/nguồn/đường dây và tình huống SDA/SCL kẹt trong khi safety engine hoạt động trên board.
+
+Nhãn LED/Wi-Fi dùng chung phân loại với đèn nút: `SETUP/NHANH`, `CHO/CHAM`, `OK/SANG`. OLED vẫn giữ độ ẩm trong lúc cấu hình nếu mẫu hợp lệ. Xem [nút tưới và đèn 12–24V](firmware-studio.md#nút-tưới-và-đèn-trên-nút) để đấu driver đúng GPIO.

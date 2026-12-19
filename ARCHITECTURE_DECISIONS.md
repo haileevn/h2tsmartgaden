@@ -84,3 +84,11 @@ Studio `/firmware` dùng platform role, độc lập quyền flash. Template to�
 Web kiểm tra lại quyền admin/schema/board tại prepare rồi gửi studio_configure qua USB; firmware yêu cầu cửa sổ Setup+nút vật lý. ACK saved=true là bằng chứng ghi NVS; audit prepare chỉ là ý định. Không tự phân phối template lên fleet, không điều khiển van/commissioning hoặc chuyển ownership. Người có USB+nút vật lý có thể dùng service console trực tiếp; quyền admin bảo vệ web/API, không được mô tả là cơ chế ngăn truy cập phần cứng. Tắt OLED chỉ áp dụng vận hành thường; Setup/khóa/lỗi vẫn bật hiển thị.
 
 Wi-Fi candidate có document wifi_pending riêng, đợi station cũ mất kết nối rồi bắt đầu network mới để không nhầm trạng thái WL_CONNECTED cũ là thành công. Chỉ commit khi đúng SSID trước timeout30s, thất bại kết nối lại profile cũ. Mất nguồn giữa trial không xóa profile cũ. Cloud identity/tenant/calibration ở NVS riêng. Đây là association Wi-Fi, không khẳng định Internet/MQTT; UI phân biệt nhận cấu hình, đang thử, thành công và thất bại. AP local vẫn cần mã riêng, Host/Origin local và cửa sổ10phút.
+
+## ADR — Nút tưới kiêm cấu hình Wi-Fi và LED 12–24V (2026-12-19)
+
+Cặp tiếp điểm thường hở dùng GPIO setup INPUT_PULLUP về GND. Gesture debounce 40 ms, short phát khi nhả và hold một lần sau 3 giây, không phát short sau hold. Giữ lúc boot bị disarm đến khi nhả ổn định. Approval đi qua mọi Engine safety gate; hold chỉ mở Setup, giữ định danh/hiệu chuẩn/khóa. Nhấn trong pulse vẫn emergency lock như trước.
+
+LED nút nhận 12–24V nên status_led chỉ là tín hiệu logic 3.3V active HIGH cho driver bán dẫn riêng; không dùng GPIO cấp LED, không dùng chung driver van. Dòng LED/model driver chưa được xác minh nên không ghi giá trị điện trở hay rating giả định. Tài liệu dùng nguồn 12V DC tham chiếu trong dải đã xác nhận, source/GND driver về mass chung; phải đo và đối chiếu terminal thực.
+
+Network task xuất SetupConnectionPhase dạng atomic, không chia sẻ String wifiPhase với safety task. LED và OLED dùng cùng ConnectionIndicator: setup chờ nhập nhanh, trial chậm, accepted kết nối sáng. AP mở không đồng nghĩa đang chờ nhập, vì AP tiếp tục phục vụ kết quả trong cửa sổ 10 phút. LED timing dùng monotonic, không delay và không chờ I²C. Quyền /firmware admin và /flash admin/grant giữ nguyên.
