@@ -62,10 +62,11 @@ void displayTask(void*){
   if(xQueueReceive(displaySafetyQueue,&safety,0)==pdTRUE)receivedSafety=true;
   xQueueReceive(displayNetworkQueue,&net,0);
   if(receivedSafety){
-   oled.tick(H2T_OLED_SDA,H2T_OLED_SCL,h2t::displayFrame(safety,net,suffix,millis()));
+   if(h2t::displayRequired(safety,net.preferences))oled.tick(H2T_OLED_SDA,H2T_OLED_SCL,h2t::displayFrame(safety,net,suffix,millis()),net.preferences.brightness);
+   else oled.power(false);
    onboarding.oledAddress.store(oled.connectedAddress());
   }
-  vTaskDelay(pdMS_TO_TICKS(1000));
+  vTaskDelay(pdMS_TO_TICKS(uint32_t(net.preferences.refreshSeconds)*1000));
  }
 }
 
@@ -101,7 +102,7 @@ void networkTask(void*){
   onboarding.mqttConnected.store(mqtt.connected());
   if(displayNetworkQueue&&uint32_t(millis()-displayPublished)>=500){
    displayPublished=millis();h2t::DisplayNetwork net;net.capturedAt=displayPublished;
-   net.wifi=WiFi.status()==WL_CONNECTED;net.mqtt=mqtt.connected();net.paired=!deviceId.isEmpty();
+   net.wifi=WiFi.status()==WL_CONNECTED;net.mqtt=mqtt.connected();net.paired=!deviceId.isEmpty();net.preferences=onboarding.displayPreferencesSnapshot();
    String ip=net.wifi?WiFi.localIP().toString():"--";snprintf(net.ip,sizeof(net.ip),"%.15s",ip.c_str());
    xQueueOverwrite(displayNetworkQueue,&net);
   }

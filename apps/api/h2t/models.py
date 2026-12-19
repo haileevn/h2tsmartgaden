@@ -384,3 +384,13 @@ class OAuthState(Base):
     expires: Mapped[float] = mapped_column(Float)
     used: Mapped[bool] = mapped_column(default=False)
     next_path: Mapped[str] = mapped_column(String(200), default="/")
+
+
+class FirmwareStudioProfile(Base):
+    """Platform firmware catalog configuration, never customer Wi-Fi or tenant data."""
+    __tablename__ = "firmware_studio_profiles"
+    board_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    config: Mapped[dict] = mapped_column(JSON)
+    revision: Mapped[int] = mapped_column(default=1)
+    updated_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[float] = mapped_column(Float)

@@ -76,3 +76,11 @@ Apple ID token có thể chứa at_hash. Truyền access_token từ cùng token 
 SSD1306 I²C128×64 chạy trong task riêng ưu tiên0 với Wire timeout50ms và queue snapshot POD một phần tử; main loop không thực hiện I²C. Không chia sẻ Engine, Preferences hoặc String giữa task OLED và task sở hữu chúng. Thiếu OLED/không ACK không đổi mode, không mở van, không xóa khóa. Phần hiển thị dùng Adafruit phiên bản ghim và formatter thuần C++ kiểm thử native.
 
 Chân SDA/SCL từ catalog: C3 5/6 tránh strapping8/9 và USB18/19; ESP32 21/22; S2/S3 8/9. Không tái sử dụng chân valve/ADC/setup/BOOT. GPIO5/6 của C3 vì vậy không gắn flow/leak sensor tham chiếu tùy chọn cùng lúc. OLED hiện dữ liệu vận hành và SSID/IP AP, không hiện password/proof/token. Chỉ số ẩm tương đối và commanded valve state được ghi rõ; trạng thái stale không biến thành trạng thái hiện tại. Kiểm thử bus giả không thay nghiệm thu phần cứng.
+
+## ADR — Studio quản trị, USB service console và Wi-Fi trial
+
+Studio `/firmware` dùng platform role, độc lập quyền flash. Template toàn nền tảng ở bảng firmware_studio_profiles (migration0007), app role không có quyền trực tiếp. Optimistic revision ngăn ghi đè phiên khác. Schema chỉ cho label/telemetry/display; backend và firmware loại field thừa và các giá trị ngoài giới hạn. Wi-Fi và credentials không vào template.
+
+Web kiểm tra lại quyền admin/schema/board tại prepare rồi gửi studio_configure qua USB; firmware yêu cầu cửa sổ Setup+nút vật lý. ACK saved=true là bằng chứng ghi NVS; audit prepare chỉ là ý định. Không tự phân phối template lên fleet, không điều khiển van/commissioning hoặc chuyển ownership. Người có USB+nút vật lý có thể dùng service console trực tiếp; quyền admin bảo vệ web/API, không được mô tả là cơ chế ngăn truy cập phần cứng. Tắt OLED chỉ áp dụng vận hành thường; Setup/khóa/lỗi vẫn bật hiển thị.
+
+Wi-Fi candidate có document wifi_pending riêng, đợi station cũ mất kết nối rồi bắt đầu network mới để không nhầm trạng thái WL_CONNECTED cũ là thành công. Chỉ commit khi đúng SSID trước timeout30s, thất bại kết nối lại profile cũ. Mất nguồn giữa trial không xóa profile cũ. Cloud identity/tenant/calibration ở NVS riêng. Đây là association Wi-Fi, không khẳng định Internet/MQTT; UI phân biệt nhận cấu hình, đang thử, thành công và thất bại. AP local vẫn cần mã riêng, Host/Origin local và cửa sổ10phút.

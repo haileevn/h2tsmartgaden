@@ -49,6 +49,7 @@ type Stage =
   | "done"
   | "error";
 export default function FlashPage() {
+  const [studioAllowed,setStudioAllowed]=useState(false);
   const [boards,setBoards]=useState<BoardProfile[]>([]),[boardId,setBoardId]=useState<BoardId>(DEFAULT_BOARD);
   const board=boards.find(b=>b.id===boardId);
   const packageRequest=useRef(0);
@@ -98,7 +99,8 @@ export default function FlashPage() {
     setPackageError("");
     setManifest(null);
     try {
-      await checkFlashAccess();
+      const access=await checkFlashAccess();
+      setStudioAllowed(Boolean(access.can_manage));
       setPermission(true);
       const loaded=await loadManifest(selected);
       if(mounted.current&&request===packageRequest.current)setManifest(loaded);
@@ -789,7 +791,7 @@ export default function FlashPage() {
             <div ref={logEnd} />
           </div>
         </section>
-        <p><Link href="/setup">Tiếp tục: cấu hình Wi-Fi và ghép tài khoản</Link> · <Link href="/firmware">Thiết kế profile firmware</Link></p><footer className="flash-footer">
+        <p><Link href="/setup">Tiếp tục: cấu hình Wi-Fi và ghép tài khoản</Link>{studioAllowed&&<> · <Link href="/firmware">Thiết kế profile firmware</Link></>}</p><footer className="flash-footer">
           <span>
             <Leaf size={14} />
             H2T Smart Garden · Công cụ nạp USB

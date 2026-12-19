@@ -155,3 +155,15 @@ Trang /flash có tab OLED, sơ đồ và bảng nối theo board, tải SVG/in b
 BUILD_VERIFIED: cả bốn PlatformIO target/package và Next.js production build. TEST_VERIFIED:78Pytest,44Vitest, TypeScript, Ruff,16native safety scenarios; formatter invalid/stale/setup/lock/rollover; driver absent/disconnect/retry/hai địa chỉ/lỗi cấp phát/bus qua bus giả. Sau lần rebuild cuối,19test package/quyền flash/bốn board được chạy lại thành công. Sơ đồ component đã render và xem ảnh desktop/mobile bằng headless Chromium, không phải E2E của production. Chưa HARDWARE_VERIFIED: không mở USB, không nạp board thật hoặc cấp nguồn van; chưa đo jitter/timing khi bus kẹt trên ESP32 thật. Người dùng tự redeploy Coolify và nạp firmware mới.
 
 Release OLED cuối: C3 `210d09840bd99476`, ESP32 `49cf8858a7ba0d59`, S2 `0441d0b1800cf38e`, S3 `bdb093b6f6b715ad`. Manifest/binary vẫn giữ partition và NVS guards, `hardware_verified=false`.
+
+## Firmware Studio quản trị và đổi Wi-Fi box
+
+`/firmware` là Studio chỉ cho SUPER_ADMIN/PLATFORM_ADMIN, middleware và API từ chối cả tài khoản tenant lẫn FlashAccessGrant. Migration0007 tạo bảng mẫu firmware toàn nền tảng với optimistic revision; không chứa Wi-Fi/password/factory proof/MQTT secret. Có trình thiết kế và JSON validate/import/export, preview OLED vận hành/Setup/lock; chỉnh label, telemetry10–3600s, ASCII title/footer21ký tự, OLED enabled/showIP/brightness16–255/refresh1–5s. Template trên server và lưu box là hai thao tác riêng.
+
+USB Studio cần firmware mới, cửa sổ Setup và giữ nút. Cloud audit `studio.prepare` là ý định; `saved=true` từ box mới là ACK lưu thành công. USB là service console vật lý; không mở studio_configure qua AP. Profile lưu NVS document riêng, không đổi Wi-Fi/cloud identity/tenant/calibration/budget/emergency lock. Source C++ vẫn build trong repository, không có server biên dịch source tùy ý.
+
+Khách đổi Wi-Fi bằng giữ Setup3giây, nối AP riêng, mở192.168.4.1 và chọn mạng2.4GHz. Box đã ghép ẩn pairing ticket. Candidate lưu wifi_pending, tách station cũ trước khi thử mạng mới, dùng monotonic30giây, chỉ commit profile sau kết nối đúng SSID. Thất bại giữ profile cũ và báo FAILED; boot giữa trial thử lại candidate có giới hạn. Password không gửi cloud.
+
+Đã đạt81Pytest,53Vitest,TypeScript,Ruff, web production build; native safety/OLED/Wi-Fi policy và bốn PlatformIO targets. Migration0007 chạy trên database PostgreSQL riêng: h2t_app không có quyền bảng Studio, h2t_worker có quyền quản trị. 8Playwright với PostgreSQL thật/USB và AP mô phỏng đã qua: quyền Studio thường/granted/admin, server save/JSON guard/USB ACK, đổi Wi-Fi paired không ticket và thất bại giữ mạng cũ, setup và bốn board flash regression. Ảnh desktop/mobile tại docs/verification/admin-firmware-studio-*.png và box-wifi-reconnect-mobile.png. Chưa HARDWARE_VERIFIED; không mở USB, nạp board hoặc mở van thật. Chưa radio chuyển kênh/NVS power-cut/timing thật.
+
+Release cuối sau kiểm tra ngắt station cũ: h2t-smart-pot-c3 `45d3bb48d60ef81d`, h2t-smart-pot-esp32 `df2af1eb9f482020`, h2t-smart-pot-s2 `c31f34ce118f0977`, h2t-smart-pot-s3 `3229bd0eb727c4b9`. Manifest giữ hardware_verified=false.

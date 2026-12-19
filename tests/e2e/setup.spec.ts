@@ -23,12 +23,12 @@ test('Cấu hình USB, đăng ký định danh và mã ghép thật; Wi-Fi khôn
  },{hardware});
  const apiBodies:string[]=[];page.on('request',request=>{if(request.url().includes('/api/'))apiBodies.push(request.postData()||'');});
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
- await page.goto('/firmware');await expect(page.getByRole('heading',{name:'Cấu hình riêng cho từng chậu.'})).toBeVisible();
+ await page.goto('/setup');await expect(page.getByRole('heading',{name:'Từ USB đến khu vườn.'})).toBeVisible();
  await page.getByRole('button',{name:'Chọn cổng USB',exact:true}).click();await expect(page.getByText(hardware,{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Đăng ký định danh lần đầu'}).click();await expect(page.getByRole('status')).toContainText('Đã đăng ký định danh');
  await page.getByRole('button',{name:'Tạo mã ghép thiết bị'}).click();await expect(page.getByLabel('Mã ghép thiết bị',{exact:true})).toBeVisible();
  await page.getByLabel('Wi-Fi 2.4 GHz',{exact:true}).fill('Garden WiFi');await page.getByLabel(/^Mật khẩu Wi-Fi/).fill('wifi-private-2026');
- await page.getByRole('button',{name:'Lưu profile vào ESP32'}).click();await expect(page.getByRole('status')).toContainText('Đã lưu trên ESP32');
+ await page.getByRole('button',{name:'Lưu Wi-Fi vào box'}).click();await expect(page.getByRole('status')).toContainText('Đã gửi cấu hình');
  const writes=await page.evaluate(()=>(window as unknown as {usbWrites:Record<string,unknown>[]}).usbWrites);
  const configure=writes.find(r=>r.method==='configure');expect(configure?.wifi_pass).toBe('wifi-private-2026');expect(configure?.pairing_token).toBeTruthy();
  expect(apiBodies.join(' ')).not.toContain('wifi-private-2026');expect(apiBodies.join(' ')).not.toContain('Garden WiFi');
@@ -56,11 +56,11 @@ test('Dashboard nằm trong firmware hiển thị trạng thái và lưu Wi-Fi',
   if(request.headers()['x-h2t-key']!=='local-unique-key'){await route.fulfill({status:403,json:{error:'Mã cài đặt không hợp lệ'}});return;}
   if(method==='status')await route.fulfill({json:{hardware_id:'ESP32C3-AABBCCDDEEFF',wifi:'Đã kết nối',server_url:'https://sg.h2t.dev',cloud:'Đã đăng ký',code:'H2T-SP-TEST',mqtt:true}});
   else if(method==='scan')await route.fulfill({json:{networks:[{ssid:'Garden WiFi',rssi:-50}]}});
-  else if(method==='configure')await route.fulfill({json:{saved:true}});
+  else if(method==='wifi_configure')await route.fulfill({json:{saved:true}});
  });
  await page.goto('http://192.168.4.1/');await page.getByLabel('Mã cài đặt (mật khẩu Wi-Fi H2T-Setup)').fill('wrong');await page.getByRole('button',{name:'Kết nối dashboard'}).click();await expect(page.getByRole('status')).toContainText('Mã cài đặt không hợp lệ');
  await page.getByLabel('Mã cài đặt (mật khẩu Wi-Fi H2T-Setup)').fill('local-unique-key');await page.getByRole('button',{name:'Kết nối dashboard'}).click();await expect(page.getByText('MQTT: Đã kết nối',{exact:false})).toBeVisible();
- await page.getByLabel('Tên Wi-Fi',{exact:true}).fill('Garden WiFi');await page.getByLabel('Mật khẩu Wi-Fi',{exact:true}).fill('private-wifi');await page.getByRole('button',{name:'Lưu và kết nối'}).click();await expect(page.getByRole('status')).toContainText('Đã lưu');
- expect(calls.find(c=>c.method==='configure')?.data.wifi_pass).toBe('private-wifi');
+ await page.getByLabel('Tên Wi-Fi',{exact:true}).fill('Garden WiFi');await page.getByLabel('Mật khẩu Wi-Fi',{exact:true}).fill('private-wifi');await page.getByRole('button',{name:'Lưu và kết nối'}).click();await expect(page.getByRole('status')).toContainText('Đã nhận cấu hình');
+ expect(calls.find(c=>c.method==='wifi_configure')?.data.wifi_pass).toBe('private-wifi');
  await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();await page.screenshot({path:'../../docs/verification/esp32-local-dashboard.png',fullPage:true,animations:'disabled'});
 });

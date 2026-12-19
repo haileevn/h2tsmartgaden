@@ -597,3 +597,7 @@ app.include_router(provision_router)
 from .oauth import router as oauth_router  # noqa: E402
 
 app.include_router(oauth_router)
+
+from .firmware_studio import router as studio_router  # noqa: E402
+
+app.include_router(studio_router)

@@ -13,6 +13,7 @@ jobs:
       - run: g++ -std=c++17 -Wall -Wextra -Werror firmware/native-tests/safety.cpp -o /tmp/h2t-safety && /tmp/h2t-safety
       - run: g++ -std=c++17 -Wall -Wextra -Werror firmware/native-tests/display.cpp -o /tmp/h2t-display && /tmp/h2t-display
       - run: g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/native-tests/oled-stubs firmware/native-tests/oled.cpp -o /tmp/h2t-oled && /tmp/h2t-oled
+      - run: g++ -std=c++17 -Wall -Wextra -Werror firmware/native-tests/wifi.cpp -o /tmp/h2t-wifi && /tmp/h2t-wifi
   web:
     runs-on: ubuntu-latest
     defaults:

@@ -11,6 +11,8 @@
 #include "cloud_ca.h"
 #include "portal_page.h"
 #include "hardware_profile.h"
+#include "studio_profile.h"
+#include "../../shared/wifi_change.h"
 #include "../../shared/irrigation_engine.h"
 
 // Owned by the network task. Only atomic flags are shared with the safety loop.
@@ -22,6 +24,12 @@ class Onboarding {
  uint32_t setupUntil=0,wifiRetry=0,bootstrapRetry=0;
  bool ap=false,reconnect=false,scanStarted=false,timeStarted=false,serialOverflow=false;
  std::atomic<bool> requested{false};
+ h2t::DisplayPreferences displayPrefs;
+ h2t::WifiTrial wifiTrial;
+ String wifiPhase="IDLE",wifiMessage,pendingWifiRaw,candidateSsid;
+ bool startWifiPending=false;
+ void loadStudio(){JsonDocument config;if(!deserializeJson(config,store.getString("studio"))&&validStudio(config)){displayPrefs=displayPreferences(config);telemetrySeconds.store(config["telemetry_seconds"].as<int>());}}
+
  bool local(){return web.client().localIP()==WiFi.softAPIP();}
  bool authorized(){
   if(!local()||!active.load())return false;
@@ -56,6 +64,8 @@ class Onboarding {
    res["mqtt"]=mqttConnected.load();res["label"]=profile["label"]|"H2T Smart Pot";
    res["journal_ready"]=journalReady.load();res["firmware"]="H2T V5 · " H2T_CHIP_FAMILY;res["board_id"]=H2T_PROFILE_ID;res["setup_pin"]=H2T_SETUP_PIN;res["soil_pin"]=H2T_SOIL_ADC;res["valve_pin"]=H2T_VALVE_PIN;
    res["oled_connected"]=oledAddress.load()!=0;res["oled_address"]=oledAddress.load();res["oled_sda"]=H2T_OLED_SDA;res["oled_scl"]=H2T_OLED_SCL;
+   res["wifi_change"]=wifiPhase;res["wifi_message"]=wifiMessage;res["studio_supported"]=true;
+   JsonDocument studio;if(!deserializeJson(studio,store.getString("studio"))&&validStudio(studio)){res["label"]=studio["label"];if(usb)res["studio_config"]=studio;}
    if(usb&&active.load()){res["setup_ssid"]="H2T-Setup-"+hardwareId.substring(hardwareId.length()-6);res["setup_password"]=setupPassword;}
    return;
   }
@@ -87,17 +97,59 @@ class Onboarding {
    for(int i=0;i<n&&i<25;++i){auto row=networks.add<JsonObject>();row["ssid"]=WiFi.SSID(i);row["rssi"]=WiFi.RSSI(i);}
    WiFi.scanDelete();scanStarted=false;return;
   }
-  if(method!="configure"){res["error"]="Lệnh không hỗ trợ";return;}
-  String ssid=req["ssid"]|"",password=req["wifi_pass"]|"",ticket=req["pairing_token"]|"",label=req["label"]|"H2T Smart Pot";
-  int interval=req["telemetry_seconds"]|60;
-  if(ssid.isEmpty()||ssid.length()>32||password.length()>63||(!password.isEmpty()&&password.length()<8)||label.length()>40||interval<10||interval>3600||(!ticket.isEmpty()&&(ticket.length()<40||ticket.length()>64))){res["error"]="Kiểm tra SSID, mật khẩu (trống hoặc 8–63 ký tự), mã ghép và chu kỳ 10–3600 giây";return;}
-  if(!ticket.isEmpty()&&!store.getString("device_id").isEmpty()){res["error"]="Thiết bị đã ghép. Để trống mã khi đổi Wi-Fi";return;}
-  // A single NVS document commits the Wi-Fi profile atomically.
-  JsonDocument profile;profile["ssid"]=ssid;profile["wifi_pass"]=password;profile["label"]=label;profile["telemetry_seconds"]=interval;
+  if(method=="studio_configure"){
+   // USB is a physical service console; the web Studio separately requires platform-admin authentication.
+   if(!usb||digitalRead(H2T_SETUP_PIN)!=LOW){res["error"]="Giữ nút Setup và kết nối USB để lưu profile quản trị";return;}
+   if(!validStudio(req["config"])) {res["error"]="Profile không hợp lệ: kiểm tra phiên bản, giới hạn và chữ OLED không dấu";return;}
+   String raw;serializeJson(req["config"],raw);
+   if(!save("studio",raw)){res["error"]="Không lưu được profile";return;}
+   loadStudio();publishNow.store(true);res["saved"]=true;return;
+  }
+  if(method!="configure"&&method!="wifi_configure"){res["error"]="Lệnh không hỗ trợ";return;}
+  if(wifiTrial.running()||startWifiPending){res["error"]="Đang thử Wi-Fi, chờ kết quả trước khi đổi lại";return;}
+
+  String ssid=req["ssid"]|"",password=req["wifi_pass"]|"",ticket=req["pairing_token"]|"";
+  JsonDocument profile;deserializeJson(profile,store.getString("profile"));
+  if(req["keep_password"]|false){if(ssid!=String(profile["ssid"]|"")){res["error"]="Chỉ giữ mật khẩu khi tên Wi-Fi không đổi";return;}password=profile["wifi_pass"]|"";}
+  if(ssid.isEmpty()||ssid.length()>32||password.length()>63||(!password.isEmpty()&&password.length()<8)||(!ticket.isEmpty()&&(ticket.length()<40||ticket.length()>64))){res["error"]="Kiểm tra SSID, mật khẩu 8–63 ký tự và mã ghép";return;}
+  if(method=="wifi_configure"&&password.isEmpty()&&!(req["open_network"]|false)&&!(req["keep_password"]|false)){res["error"]="Nhập mật khẩu hoặc xác nhận mạng không có mật khẩu";return;}
+  if(!ticket.isEmpty()&&!store.getString("device_id").isEmpty()){res["error"]="Thiết bị đã ghép. Không cần mã khi đổi Wi-Fi";return;}
+  if(method=="configure"&&store.getString("studio").isEmpty()){
+   String label=req["label"]|"H2T Smart Pot";int interval=req["telemetry_seconds"]|60;
+   if(label.length()>160||interval<10||interval>3600){res["error"]="Tên hoặc chu kỳ gửi không hợp lệ";return;}
+   profile["label"]=label;profile["telemetry_seconds"]=interval;
+  }
+  profile["ssid"]=ssid;profile["wifi_pass"]=password;
   String raw;serializeJson(profile,raw);
-  if((!ticket.isEmpty()&&!save("ticket",ticket))||!save("profile",raw)){res["error"]="Không lưu được NVS";return;}
-  telemetrySeconds.store(interval);reconnect=true;res["saved"]=true;
+  if((!ticket.isEmpty()&&!save("ticket",ticket))||!save("wifi_pending",raw)){res["error"]="Không lưu được cấu hình thử";return;}
+  pendingWifiRaw=raw;startWifiPending=true;wifiPhase="CONNECTING";wifiMessage="Đang thử mạng mới trong 30 giây; mạng cũ vẫn được giữ";
+  res["saved"]=true;res["wifi_change"]=wifiPhase;
  }
+ void startWifiTrial(){
+  JsonDocument candidate;if(deserializeJson(candidate,pendingWifiRaw)){store.remove("wifi_pending");return;}
+  candidateSsid=candidate["ssid"]|"";
+  WiFi.disconnect();wifiTrial.start(millis());wifiPhase="CONNECTING";
+ }
+ void tickWifiTrial(){
+  if(!wifiTrial.running())return;
+  if(wifiTrial.shouldBegin(WiFi.status()==WL_CONNECTED)){
+   JsonDocument candidate;deserializeJson(candidate,pendingWifiRaw);String password=candidate["wifi_pass"]|"";
+   WiFi.begin(candidateSsid.c_str(),password.c_str());
+  }
+  auto result=wifiTrial.tick(millis(),WiFi.status()==WL_CONNECTED&&WiFi.SSID()==candidateSsid);
+  if(result==h2t::WifiTrial::Result::Waiting)return;
+  bool connected=result==h2t::WifiTrial::Result::Connected;
+  bool committed=connected&&save("profile",pendingWifiRaw);
+  if(committed){
+   JsonDocument profile;deserializeJson(profile,pendingWifiRaw);telemetrySeconds.store(profile["telemetry_seconds"]|60);loadStudio();
+   wifiPhase="CONNECTED";wifiMessage="Đã kết nối và lưu Wi-Fi mới. Thiết bị vẫn thuộc tài khoản cũ.";publishNow.store(true);
+  }else{
+   wifiPhase="FAILED";wifiMessage=connected?"Không lưu được Wi-Fi; đã giữ cấu hình cũ":"Chưa kết nối được. Kiểm tra mật khẩu/mạng 2.4 GHz; cấu hình cũ vẫn còn.";
+   connectWifi();
+  }
+  store.remove("wifi_pending");pendingWifiRaw="";candidateSsid="";
+ }
+
  void serial(){
   // Bound work per iteration and discard oversized lines in their entirety.
   for(int i=0;i<512&&Serial.available();++i){char c=Serial.read();
@@ -147,9 +199,10 @@ public:
  bool credentialsChanged=false;
  void requestSetup(){requested.store(true);}
  String cloud(){return store.getString("cloud");}
+ h2t::DisplayPreferences displayPreferencesSnapshot() const{return displayPrefs;}
  void begin(){
   // Start the RF entropy source before generating per-device secrets.
-  WiFi.mode(WIFI_STA);
+  WiFi.mode(WIFI_STA);WiFi.persistent(false);
   store.begin("h2t-net",false);hardwareId=String(H2T_HARDWARE_PREFIX)+"-";char mac[13];snprintf(mac,sizeof(mac),"%012llX",ESP.getEfuseMac());hardwareId+=mac;
   setupPassword=store.getString("setup_pass");if(setupPassword.length()<16){setupPassword=randomHex(8);save("setup_pass",setupPassword);}
   factorySecret=store.getString("factory_secret");if(factorySecret.length()!=64){factorySecret=randomHex(32);save("factory_secret",factorySecret);}
@@ -168,23 +221,26 @@ public:
   JsonDocument receipt;if(!deserializeJson(receipt,cloud())&&receipt["device_id"].is<const char*>()){save("device_id",receipt["device_id"].as<String>());save("code",receipt["code"]|"");store.remove("ticket");}
   JsonDocument profile;if(!deserializeJson(profile,store.getString("profile")))telemetrySeconds.store(profile["telemetry_seconds"]|60);
   WiFi.mode(WIFI_STA);
+  loadStudio();
   const char* headers[]={"X-H2T-Key","Origin"};web.collectHeaders(headers,2);
   web.on("/",HTTP_GET,[this](){if(!local()||!active.load()){web.send(403);return;}web.sendHeader("Cache-Control","no-store");web.sendHeader("Content-Security-Policy","default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'");web.send_P(200,"text/html; charset=utf-8",H2T_PORTAL);});
-  for(const char* method:{"status","scan","configure"}){String name=method;web.on(("/api/"+name).c_str(),HTTP_POST,[this,name](){handleHttp(name);});}
+  for(const char* method:{"status","scan","configure","wifi_configure"}){String name=method;web.on(("/api/"+name).c_str(),HTTP_POST,[this,name](){handleHttp(name);});}
   web.onNotFound([this](){if(!local()){web.send(403);return;}web.sendHeader("Location","http://192.168.4.1/");web.send(302,"text/plain","");});
   if(store.getString("profile").isEmpty()||store.getString("device_id").isEmpty())open();
-  connectWifi();
+  pendingWifiRaw=store.getString("wifi_pending");if(!pendingWifiRaw.isEmpty()){startWifiPending=true;open();}else connectWifi();
  }
  void tick(){
   if(requested.exchange(false))open();
   serial();
   if(active.load()&&int32_t(millis()-setupUntil)>=0){active.store(false);dns.stop();web.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);ap=false;}
   if(ap){dns.processNextRequest();web.handleClient();}
+  if(startWifiPending){startWifiPending=false;startWifiTrial();}
+  tickWifiTrial();
   if(reconnect){reconnect=false;connectWifi();}
-  if(WiFi.status()!=WL_CONNECTED&&int32_t(millis()-wifiRetry)>=0)connectWifi();
+  if(!wifiTrial.running()&&WiFi.status()!=WL_CONNECTED&&int32_t(millis()-wifiRetry)>=0)connectWifi();
   if(WiFi.status()==WL_CONNECTED){
    if(!timeStarted){configTime(0,0,"pool.ntp.org","time.cloudflare.com");timeStarted=true;}
-   if(int32_t(millis()-bootstrapRetry)>=0)bootstrap();
+   if(!wifiTrial.running()&&int32_t(millis()-bootstrapRetry)>=0)bootstrap();
   }
  }
 };

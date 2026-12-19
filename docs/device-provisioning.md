@@ -5,7 +5,7 @@ Domain quản lý: **https://sg.h2t.dev**. Bản local: http://localhost:3300. D
 ## Luồng USB nhanh nhất
 
 1. Admin hoặc tài khoản được admin cấp quyền mở `/flash`, nạp gói H2T rồi khởi động lại và đóng cổng USB của trang nạp.
-2. Mở `/firmware` (studio dành cho tài khoản có quyền flash) hoặc `/setup` (cài đặt Wi-Fi cho người dùng đã đăng nhập), nhấn **Chọn cổng USB**.
+2. Mở `/firmware` (studio chỉ dành cho admin nền tảng) hoặc `/setup` (cài đặt Wi-Fi cho người dùng đã đăng nhập), nhấn **Chọn cổng USB**.
 3. Tài khoản có quyền flash nhấn **Đăng ký định danh lần đầu**. ESP32 tự tạo secret ngẫu nhiên riêng, server chỉ lưu hash. Bước này có thể lặp lại với cùng proof, không thay proof của một thiết bị đã đăng ký.
 4. Chủ sở hữu/quản lý chọn không gian và **Tạo mã ghép thiết bị**. Mã gắn đúng hardware ID và tenant, hết hạn sau 10 phút.
 5. Chọn Wi-Fi **2.4 GHz**, nhập mật khẩu, tên và chu kỳ telemetry (10–3600 giây), nhấn **Lưu profile vào ESP32**. Mật khẩu Wi-Fi đi trực tiếp browser → USB → ESP32, không gửi API H2T.
@@ -43,3 +43,9 @@ Firmware compile/package thành công; unit/security, PostgreSQL RLS + bootstrap
 ## Mở rộng ESP32 / S2 / S3
 
 Ngoài C3 đã có ESP32 DevKit/WROOM32 4MB, ESP32-S2 Saola1 4MB, ESP32-S3 DevKitC1 N8 8MB. Dùng pin setup theo profile thay vì mặc định GPIO4: ESP32GPIO27, S2/S3GPIO17. Hardware prefix và USB status nhận đúng dòng; xem [multiboard-firmware.md](multiboard-firmware.md). Trên Saola1 và S3 N8 chọn cổng USB–UART; profile C3 giữ nativeCDC.
+
+## Đổi Wi-Fi cho box đã có chủ
+
+Giữ nút Setup theo board trong 3 giây, kết nối Wi-Fi H2T-Setup-XXXXXX bằng mật khẩu trên thẻ bàn giao, mở http://192.168.4.1. Nhập mã cài đặt, chọn Wi-Fi 2.4GHz và mật khẩu mới. Trang tự ẩn mã ghép khi box đã ghép; không reset/nạp lại/claim lại. Mạng mới được thử trong30giây; chỉ khi kết nối đúng SSID mới commit profile vào NVS. Thất bại thì kết nối lại cấu hình cũ. Mật khẩu không gửi cloud.
+
+Xem [Firmware Studio và đổi mạng](firmware-studio.md).

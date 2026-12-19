@@ -61,5 +61,21 @@ int main() {
   assert(std::strcmp(frame.lines[1], "Do am: 0% (index)") == 0);
   assert(std::strcmp(frame.lines[2], "WiFi:OK MQTT:OK") == 0);
   for (const auto& row : frame.lines) assert(std::strlen(row) <= 21);
+  std::strcpy(network.preferences.title,"MY H2T BOX");
+  std::strcpy(network.preferences.footer,"LIVING ROOM");
+  network.preferences.showIp=false;
+  frame=h2t::displayFrame(safety,network,"ABCDEF",100);
+  assert(std::strcmp(frame.lines[0],"MY H2T BOX")==0);
+  assert(std::strcmp(frame.lines[7],"LIVING ROOM")==0);
+  assert(frame.lines[3][0]=='\0');
+  network.preferences.enabled=false;
+  assert(!h2t::displayRequired(safety,network.preferences));
+  safety.setup=true;
+  assert(h2t::displayRequired(safety,network.preferences));
+  frame=h2t::displayFrame(safety,network,"ABCDEF",100);
+  assert(std::strcmp(frame.lines[3],"IP:192.168.4.1")==0);
+  assert(std::strcmp(frame.lines[7],"H2T-Setup-ABCDEF")==0);
+  safety.setup=false;safety.state=h2t::State::Locked;
+  assert(h2t::displayRequired(safety,network.preferences));
   std::cout << "OLED status: invalid/stale, setup, lock priority, valve command and rollover passed\n";
 }

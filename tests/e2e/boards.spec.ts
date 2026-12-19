@@ -2,14 +2,14 @@ import {test,expect} from '../../apps/web/node_modules/@playwright/test';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const accounts=JSON.parse(readFileSync(process.env.H2T_FLASH_E2E_FILE||'/private/tmp/h2t-flash-e2e.json','utf8'));
-const boards=JSON.parse(readFileSync('../../firmware/boards.json','utf8')) as {id:string;name:string;chip:string;chip_id:number;flash_bytes:number;pins:{soil_adc:number;valve:number;setup_button:number}}[];
+const boards=JSON.parse(readFileSync('../../firmware/boards.json','utf8')) as {id:string;name:string;chip:string;chip_id:number;flash_bytes:number;pins:{soil_adc:number;valve:number;setup_button:number;oled_sda:number;oled_scl:number}}[];
 test.beforeEach(async({context})=>{const a=accounts.granted;expect((await context.request.post('/api/v1/auth/login',{data:{email:a.email,password:a.password}})).status()).toBe(200)});
 
 test('Chọn cả bốn board, firmware thật và sơ đồ đúng GPIO',async({page,context})=>{
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));await page.goto('/flash');const select=page.getByLabel('Chọn dòng ESP32');await expect(select).toBeEnabled();await expect(select.locator('option')).toHaveCount(4);
  for(const board of boards){
   await select.selectOption(board.id);await expect(page.getByRole('heading',{name:`Sơ đồ kết nối · ${board.chip}`,exact:true})).toBeVisible();await expect(page.getByText('Đang tải thông tin gói…')).toHaveCount(0);
-  const image=page.getByRole('img',{name:`Sơ đồ ${board.chip}: cảm biến GPIO${board.pins.soil_adc}, MOSFET GPIO${board.pins.valve}, nút cài đặt GPIO${board.pins.setup_button}`});await expect(image).toBeVisible();
+  const image=page.getByRole('img',{name:`Sơ đồ ${board.chip}: cảm biến GPIO${board.pins.soil_adc}, MOSFET GPIO${board.pins.valve}, nút cài đặt GPIO${board.pins.setup_button}, OLED SDA GPIO${board.pins.oled_sda}, SCL GPIO${board.pins.oled_scl}`});await expect(image).toBeVisible();
   const response=await context.request.get(`/api/v1/firmware/manifest?board_id=${board.id}`);expect(response.status()).toBe(200);const manifest=await response.json();expect(manifest.chip_id).toBe(board.chip_id);expect(manifest.flash_bytes).toBe(board.flash_bytes);expect(manifest.pins).toMatchObject(board.pins);
   for(const file of manifest.files){const result=await context.request.get(file.url);expect(result.status()).toBe(200);expect(result.headers()['cache-control']).toContain('private');const bytes=await result.body();expect(createHash('sha256').update(bytes).digest('hex')).toBe(file.sha256);if(file.name==='firmware.bin'||file.name==='bootloader.bin')expect(bytes.readUInt16LE(12)).toBe(board.chip_id);}
  }

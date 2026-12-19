@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "H2T Smart Pot Firmware",
   "architecture_version": "V5",
-  "release_id": "210d09840bd99476",
+  "release_id": "45d3bb48d60ef81d",
   "board_id": "esp32-c3-super-mini",
   "chip": "ESP32-C3",
   "chip_id": 5,
@@ -75,28 +75,28 @@
       "address": 0,
       "size": 13248,
       "sha256": "30d47ab1f344cfa69f6b2f718ffa72fc7baea6db047eaabefea162db29e6821c",
-      "url": "/api/v1/firmware/files/210d09840bd99476/bootloader.bin"
+      "url": "/api/v1/firmware/files/45d3bb48d60ef81d/bootloader.bin"
     },
     {
       "name": "partitions.bin",
       "address": 32768,
       "size": 3072,
       "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
-      "url": "/api/v1/firmware/files/210d09840bd99476/partitions.bin"
+      "url": "/api/v1/firmware/files/45d3bb48d60ef81d/partitions.bin"
     },
     {
       "name": "boot_app0.bin",
       "address": 57344,
       "size": 8192,
       "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
-      "url": "/api/v1/firmware/files/210d09840bd99476/boot_app0.bin"
+      "url": "/api/v1/firmware/files/45d3bb48d60ef81d/boot_app0.bin"
     },
     {
       "name": "firmware.bin",
       "address": 65536,
-      "size": 1126352,
-      "sha256": "f24b0b4337dd49bdcb9067563afe3dd37bfb39ca6fad951da8a14305955e4314",
-      "url": "/api/v1/firmware/files/210d09840bd99476/firmware.bin"
+      "size": 1144032,
+      "sha256": "4da7aef7d5966dc439b4b7a4399cfaac6f7765876c5d0d37d2fa40f9235a8cfd",
+      "url": "/api/v1/firmware/files/45d3bb48d60ef81d/firmware.bin"
     }
   ]
 }

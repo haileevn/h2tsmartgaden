@@ -152,3 +152,11 @@ Nếu log có `No access_token provided to compare against at_hash claim.`, rede
 - `OAUTH_APPLE_ENABLED=true`, rồi Redeploy service `api` để nhận biến mới.
 
 Không gửi private key vào log/chat. Nếu callback trả `502` sau bản mới, gửi tên lỗi/traceback cuối đã che secrets.
+
+## Firmware Studio quản trị và Wi-Fi box
+
+Redeploy bản có migration `0007`. Migration tạo bảng mẫu firmware toàn nền tảng; không đổi dữ liệu tenant hoặc credentials Wi-Fi. `PLATFORM_DATABASE_URL` cần role quản trị đã cấu hình (stack Coolify dùng worker role), app role không có quyền trực tiếp bảng này. Không cần thêm biến môi trường.
+
+Trang https://sg.h2t.dev/firmware chỉ SUPER_ADMIN/PLATFORM_ADMIN mở được; cấp quyền flash không cấp quyền Studio. Nạp gói firmware mới đúng board một lần tại /flash, rồi có thể đọc/lưu profile runtime và chỉnh OLED qua Studio mà không nạp binary lại. Lưu mẫu trên server và lưu vào box là hai thao tác riêng.
+
+Khách đổi Wi-Fi tại /setup hoặc AP cục bộ 192.168.4.1; xem [hướng dẫn Studio/Wi-Fi](firmware-studio.md). Không cần đăng nhập cloud khi dùng AP để đổi mạng cho box đã có chủ.

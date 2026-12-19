@@ -24,4 +24,5 @@ public:
   void setCursor(int,int y) { panel.row=y/8; }
   void print(const char* line) { panel.lines.at(panel.row)=line; }
   void display() { ++panel.frames; }
+  void ssd1306_command(uint8_t) {}
 };

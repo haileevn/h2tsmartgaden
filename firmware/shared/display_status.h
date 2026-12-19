@@ -6,6 +6,13 @@
 
 namespace h2t {
 // Value-only snapshots; display code never reads or mutates the live Engine.
+struct DisplayPreferences {
+  char title[22] = "H2T SMART GARDEN";
+  char footer[22] = "sg.h2t.dev";
+  bool showIp = true;
+  bool enabled = true;
+  uint8_t brightness = 127, refreshSeconds = 1;
+};
 struct DisplaySafety {
   uint32_t capturedAt = 0, sampledAt = 0, staleMs = 15000;
   float moisture = 0;
@@ -14,13 +21,18 @@ struct DisplaySafety {
   Mode mode = Mode::Disabled;
   State state = State::BootSafe;
   char reason[32] = "BOOT_SAFE";
+
 };
 struct DisplayNetwork {
   uint32_t capturedAt = 0;
   bool wifi = false, mqtt = false, paired = false;
   char ip[16] = "";
+  DisplayPreferences preferences;
 };
 struct DisplayFrame { char lines[8][22] = {}; };
+inline bool displayRequired(const DisplaySafety& safety, const DisplayPreferences& preferences) {
+  return preferences.enabled || safety.setup || safety.state==State::Locked || safety.state==State::Fault;
+}
 inline const char* displayMode(Mode mode) {
   switch (mode) {
     case Mode::Auto: return "AUTO";
@@ -50,7 +62,7 @@ inline DisplayFrame displayFrame(const DisplaySafety& safety, const DisplayNetwo
   auto line = [&](unsigned row, const char* value) {
     std::snprintf(frame.lines[row], sizeof(frame.lines[row]), "%.21s", value);
   };
-  line(0, "H2T SMART GARDEN");
+  line(0, net.preferences.title[0] ? net.preferences.title : "H2T SMART GARDEN");
   if (uint32_t(now - safety.capturedAt) > 2500) {
     line(1, "DU LIEU CU / CHO ESP");
     line(5, "Van lenh: KHONG RO");
@@ -67,6 +79,7 @@ inline DisplayFrame displayFrame(const DisplaySafety& safety, const DisplayNetwo
     netFresh ? (net.wifi ? "OK" : "--") : "?", netFresh ? (net.mqtt ? "OK" : "--") : "?");
   std::snprintf(frame.lines[3], sizeof(frame.lines[3]), "IP:%.15s",
     safety.setup ? "192.168.4.1" : (netFresh && net.wifi ? net.ip : "--"));
+  if (!net.preferences.showIp && !safety.setup) frame.lines[3][0] = '\0';
   std::snprintf(frame.lines[4], sizeof(frame.lines[4]), "Mode:%s", displayMode(safety.setup ? Mode::Disabled : safety.mode));
   line(5, safety.valveCommand ? "Van lenh:ON" : "Van lenh:OFF");
   if (safety.state == State::Fault || safety.state == State::Locked) {
@@ -78,7 +91,7 @@ inline DisplayFrame displayFrame(const DisplaySafety& safety, const DisplayNetwo
     std::snprintf(frame.lines[7], sizeof(frame.lines[7]), "H2T-Setup-%.6s", suffix);
   } else {
     line(6, !safety.calibrated ? "CAN HIEU CHUAN" : !safety.commissioned ? "CAN COMMISSIONING" : displayState(safety.state));
-    line(7, !netFresh ? "CHO TRANG THAI MANG" : net.paired ? "sg.h2t.dev" : "CHUA GHEP TAI KHOAN");
+    line(7, !netFresh ? "CHO TRANG THAI MANG" : net.paired ? net.preferences.footer : "CHUA GHEP TAI KHOAN");
   }
   return frame;
 }

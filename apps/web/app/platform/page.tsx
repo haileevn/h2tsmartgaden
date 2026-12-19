@@ -223,6 +223,7 @@ export default function Platform() {
               </form>
             </section>
           </div>
+          <section className="card" style={{marginTop:22}}><h2>Firmware Studio</h2><p className="muted">Thiết kế profile firmware, xem trước OLED và lưu vào box qua USB.</p><a href="/firmware">Mở Firmware Studio quản trị</a></section>
           <FlashPermissions />
           <section className="card" style={{ marginTop: 22 }}>
             <h2>Tenant và quota</h2>
