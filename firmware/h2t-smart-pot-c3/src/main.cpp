@@ -31,13 +31,12 @@ h2t::Engine* engine=nullptr;
 h2t::Config config;
 QueueHandle_t incoming, outgoing;
 struct Message {char payload[1536];};
-String deviceId,bootId; uint32_t sequence=0,lastSample=0,lastPublish=0;float moisture=0;int rawAdc=-1;bool sensorValid=false;
+String bootId; uint32_t sequence=0,lastSample=0,lastPublish=0;float moisture=0;int rawAdc=-1;bool sensorValid=false;
 WiFiClientSecure tls;
 PubSubClient mqtt(tls);
-String prefix;
 OfflineJournal journal;
 Onboarding onboarding;
-uint32_t journalDrops=0;
+std::atomic<uint32_t> journalDrops{0};
 uint32_t eventSequence=0;
 QueueHandle_t displaySafetyQueue=nullptr,displayNetworkQueue=nullptr;
 QueueHandle_t sensorSnapshotQueue=nullptr;
@@ -117,56 +116,87 @@ void queueJson(JsonDocument& doc){
  Message m={};if(measureJson(doc)>=sizeof(m.payload)){++journalDrops;return;}serializeJson(doc,m.payload,sizeof(m.payload));
  if(xQueueSend(outgoing,&m,0)!=pdTRUE)++journalDrops;
 }
-void acknowledge(const char* id,const char* status){JsonDocument doc;doc["command_id"]=id;doc["status"]=status;doc["moisture_after"]=moisture;doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;queueJson(doc);}
-// Network work runs separately, so DNS/TLS reconnect cannot block the local safety loop.
-void networkTask(void*){
+void acknowledge(const char* id,const char* status){JsonDocument doc;doc["command_id"]=id;doc["status"]=status;doc["moisture_after"]=moisture;doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops.load();queueJson(doc);}
+// Onboarding owns local USB/AP state. Broker work receives immutable copies;
+// a slow DNS/TCP/TLS connection must never stop USB status or recovery RPC.
+struct BrokerSettings {
+ String deviceId,ca,host,credential;
+ int port=8883;
+};
+QueueHandle_t brokerSettingsQueue=nullptr;
+void queueBrokerSettings(){
+ auto* settings=new BrokerSettings;
+ JsonDocument cloud;auto error=deserializeJson(cloud,onboarding.cloud());
+ if(!error){
+  settings->deviceId=cloud["device_id"]|"";settings->ca=cloud["ca"]|"";
+  settings->host=cloud["mqtt_host"]|"";settings->credential=cloud["mqtt_pass"]|"";settings->port=cloud["mqtt_port"]|8883;
+ }else{
+  Preferences legacy;legacy.begin("h2t",true);
+  settings->deviceId=legacy.getString("device_id");settings->ca=legacy.getString("ca");
+  settings->host=legacy.getString("mqtt_host");settings->credential=legacy.getString("mqtt_pass");settings->port=legacy.getUInt("mqtt_port",8883);legacy.end();
+ }
+ onboarding.mqttEndpoint(settings->host,settings->port);
+ // A single producer owns pending snapshots; the consumer takes ownership.
+ if(xQueueSend(brokerSettingsQueue,&settings,0)!=pdTRUE){
+  BrokerSettings* previous=nullptr;
+  if(xQueueReceive(brokerSettingsQueue,&previous,0)==pdTRUE)delete previous;
+  if(xQueueSend(brokerSettingsQueue,&settings,0)!=pdTRUE)delete settings;
+ }
+}
+void onboardingTask(void*){
  onboarding.sensorSource([](){
   h2t::SensorSnapshot latest;
   if(sensorSnapshotQueue)xQueuePeek(sensorSnapshotQueue,&latest,0);
   return latest;
  });
- onboarding.begin();
- String ca,host,credential;
- auto loadCloud=[&](){
-  JsonDocument cloud;auto error=deserializeJson(cloud,onboarding.cloud());
-  if(!error){deviceId=cloud["device_id"]|"";ca=cloud["ca"]|"";host=cloud["mqtt_host"]|"";credential=cloud["mqtt_pass"]|"";}
-  else {deviceId=prefs.getString("device_id");ca=prefs.getString("ca");host=prefs.getString("mqtt_host");credential=prefs.getString("mqtt_pass");}
-  prefix="h2t/smartgarden/v1/devices/"+deviceId;
-  if(!ca.isEmpty())tls.setCACert(ca.c_str());
-  int port=error?prefs.getUInt("mqtt_port",8883):cloud["mqtt_port"]|8883;
-  mqtt.setServer(host.c_str(),port);onboarding.mqttEndpoint(host,port);
- };
- loadCloud();mqtt.setBufferSize(2048);mqtt.setSocketTimeout(2);
+ onboarding.begin();queueBrokerSettings();
+ uint32_t displayPublished=0;
+ for(;;){
+  onboarding.tick();
+  if(onboarding.credentialsChanged){onboarding.credentialsChanged=false;queueBrokerSettings();}
+  if(displayNetworkQueue&&uint32_t(millis()-displayPublished)>=500){
+   displayPublished=millis();h2t::DisplayNetwork net;net.capturedAt=displayPublished;
+   net.wifi=WiFi.status()==WL_CONNECTED;net.mqtt=onboarding.mqttConnected.load();
+   net.paired=onboarding.paired();net.indicator=onboarding.indicatorSnapshot(net.wifi);net.preferences=onboarding.displayPreferencesSnapshot();
+   onboarding.displaySetupSnapshot(net);
+   String ip=net.wifi?WiFi.localIP().toString():"--";snprintf(net.ip,sizeof(net.ip),"%.15s",ip.c_str());
+   xQueueOverwrite(displayNetworkQueue,&net);
+  }
+  vTaskDelay(pdMS_TO_TICKS(20));
+ }
+}
+// Only this task owns TLS, PubSubClient and the journal. The safety loop and
+// local service console communicate with it through queues and atomic flags.
+void networkTask(void*){
+ BrokerSettings settings;
+ String prefix;
+ tls.setHandshakeTimeout(5);tls.setTimeout(3);
+ mqtt.setBufferSize(2048);mqtt.setSocketTimeout(2);
  onboarding.journalReady.store(journal.begin());
  mqtt.setCallback([](char* topic,byte* payload,unsigned length){
   if(length>=sizeof(Message::payload))return;
   if(String(topic).endsWith("/sync/ack")){JsonDocument doc;if(!deserializeJson(doc,payload,length))journal.acknowledge(doc["event_id"]|"");return;}
   Message m={};memcpy(m.payload,payload,length);xQueueSend(incoming,&m,0);
  });
- uint32_t retry=0,published=0,displayPublished=0;bool timeRequested=false;
+ uint32_t retry=0,published=0;
  for(;;){
-  onboarding.tick();
-  if(onboarding.credentialsChanged){onboarding.credentialsChanged=false;mqtt.disconnect();loadCloud();}
-  onboarding.mqttConnected.store(mqtt.connected());onboarding.mqttState.store(mqtt.state());
-  if(displayNetworkQueue&&uint32_t(millis()-displayPublished)>=500){
-   displayPublished=millis();h2t::DisplayNetwork net;net.capturedAt=displayPublished;
-   net.wifi=WiFi.status()==WL_CONNECTED;net.mqtt=mqtt.connected();net.paired=!deviceId.isEmpty();net.indicator=onboarding.indicatorSnapshot(net.wifi);net.preferences=onboarding.displayPreferencesSnapshot();
-   onboarding.displaySetupSnapshot(net);
-   String ip=net.wifi?WiFi.localIP().toString():"--";snprintf(net.ip,sizeof(net.ip),"%.15s",ip.c_str());
-   xQueueOverwrite(displayNetworkQueue,&net);
+  BrokerSettings* update=nullptr;
+  if(xQueueReceive(brokerSettingsQueue,&update,0)==pdTRUE){
+   mqtt.disconnect();settings=*update;delete update;
+   prefix="h2t/smartgarden/v1/devices/"+settings.deviceId;
+   if(!settings.ca.isEmpty())tls.setCACert(settings.ca.c_str());
+   mqtt.setServer(settings.host.c_str(),settings.port);retry=millis();
   }
+  onboarding.mqttConnected.store(mqtt.connected());onboarding.mqttState.store(mqtt.state());
   Message queued;while(xQueueReceive(outgoing,&queued,0)==pdTRUE){
    if(!journal.append(queued.payload))++journalDrops;
-   // Send current evidence promptly; history keeps its original timestamp and is still retried/ACKed.
    if(mqtt.connected()){JsonDocument doc;deserializeJson(doc,queued.payload);bool isAck=doc["command_id"].is<const char*>();mqtt.publish((prefix+(isAck?"/commands/ack":"/telemetry")).c_str(),queued.payload,false);}
   }
   if(WiFi.status()==WL_CONNECTED){
-   if(!timeRequested){configTime(0,0,"pool.ntp.org","time.cloudflare.com");timeRequested=true;}
-   if(!mqtt.connected()&&!deviceId.isEmpty()&&!ca.isEmpty()&&!host.isEmpty()&&time(nullptr)>1700000000&&int32_t(millis()-retry)>=0){
+   if(!mqtt.connected()&&!settings.deviceId.isEmpty()&&!settings.ca.isEmpty()&&!settings.host.isEmpty()&&time(nullptr)>1700000000&&int32_t(millis()-retry)>=0){
     retry=millis()+5000+esp_random()%5000;
-    if(mqtt.connect(deviceId.c_str(),deviceId.c_str(),credential.c_str(),(prefix+"/availability").c_str(),1,true,"offline")){
+    if(mqtt.connect(settings.deviceId.c_str(),settings.deviceId.c_str(),settings.credential.c_str(),(prefix+"/availability").c_str(),1,true,"offline")){
      onboarding.publishNow.store(true);mqtt.subscribe((prefix+"/commands").c_str(),1);mqtt.subscribe((prefix+"/config/desired").c_str(),1);mqtt.subscribe((prefix+"/sync/ack").c_str(),1);mqtt.publish((prefix+"/availability").c_str(),"online",true);
-     configTime(0,0,"pool.ntp.org","time.cloudflare.com");
     }
    }
    if(mqtt.connected()){
@@ -213,12 +243,15 @@ void setup(){
  engine=new h2t::Engine(safety,valve);engine->boot(prefs.getBool("lock",false),prefs.getUInt("budget",0),prefs.isKey("budget"));
  loadCalibration();
  engine->configure(config);
- loadLedger();deviceId=prefs.getString("device_id");bootId=String(esp_random(),HEX)+String(esp_random(),HEX);prefix="h2t/smartgarden/v1/devices/"+deviceId;
+ loadLedger();bootId=String(esp_random(),HEX)+String(esp_random(),HEX);
  incoming=xQueueCreate(8,sizeof(Message));outgoing=xQueueCreate(32,sizeof(Message));
+ brokerSettingsQueue=xQueueCreate(1,sizeof(BrokerSettings*));
  sensorSnapshotQueue=xQueueCreate(1,sizeof(h2t::SensorSnapshot));
  displaySafetyQueue=xQueueCreate(1,sizeof(h2t::DisplaySafety));displayNetworkQueue=xQueueCreate(1,sizeof(h2t::DisplayNetwork));
  if(displaySafetyQueue&&displayNetworkQueue)xTaskCreate(displayTask,"h2t-oled",4096,nullptr,0,nullptr);
- esp_task_wdt_init(5,true);esp_task_wdt_add(nullptr);xTaskCreate(networkTask,"h2t-network",16384,nullptr,1,nullptr);
+ esp_task_wdt_init(5,true);esp_task_wdt_add(nullptr);
+ xTaskCreate(onboardingTask,"h2t-setup",16384,nullptr,1,nullptr);
+ xTaskCreate(networkTask,"h2t-network",16384,nullptr,1,nullptr);
  Serial.printf("H2T Smart Pot Firmware V5 hardware=%012llX; valve OFF; commissioning pending\n",ESP.getEfuseMac());
 }
 void loop(){
@@ -236,7 +269,7 @@ void loop(){
  if(!inSetup&&wasSetup)engine->configure(config);
  wasSetup=inSetup;
  char recoveryRequest[37];double recoveryExpiry;uint32_t recoverySubmitted;
- if(onboarding.takeClearLockRequest(recoveryRequest,recoveryExpiry,recoverySubmitted))onboarding.finishClearLock(recoverLocalLock(recoveryRequest,recoveryExpiry,recoverySubmitted,now));
+ if(onboarding.takeClearLockRequest(recoveryRequest,recoveryExpiry,recoverySubmitted))onboarding.finishClearLock(recoverLocalLock(recoveryRequest,recoveryExpiry,recoverySubmitted,millis()));
  if(uint32_t(now-lastSample)>=1000){
   lastSample=now;rawAdc=analogRead(hardware.soilAdc);sensorValid=config.calibrated&&soilCalibration.rawValid(rawAdc,hardware.adcMaximum);moisture=sensorValid?soilCalibration.percent(rawAdc):0;engine->sample(moisture,sensorValid,now);
   h2t::SensorSnapshot sample;sample.sampledAt=now;sample.raw=rawAdc;sample.moisture=moisture;sample.valid=sensorValid;sample.calibrated=config.calibrated;sample.commissioned=config.commissioned;sample.dry=soilCalibration.dry;sample.wet=soilCalibration.wet;sample.locked=engine->locked();snprintf(sample.lockReason,sizeof(sample.lockReason),"%.31s",engine->reason());prefs.getString("recovery_id").toCharArray(sample.recoveryId,sizeof(sample.recoveryId));sample.recoveryConfirmed=sample.recoveryId[0]==0||prefs.getString("recovery_ack")==sample.recoveryId;sample.startThreshold=config.start;sample.targetMoisture=config.target;sample.targetDelta=config.delta;sample.minimumImprovement=config.minimumImprovement;sample.pulseMs=config.pulseMs;sample.soakMs=config.soakMs;sample.maxOnMs=config.maxOnMs;sample.maxSessionMs=config.maxSessionMs;sample.dailyBudgetMs=config.dailyBudgetMs;sample.cooldownMs=config.cooldownMs;sample.staleMs=config.staleMs;sample.maxCycles=config.maxCycles;sample.offlineAuto=config.offlineAuto;sample.stopMode=uint8_t(config.stopMode);snprintf(sample.mode,sizeof(sample.mode),"%s",h2t::displayMode(config.mode));xQueueOverwrite(sensorSnapshotQueue,&sample);
@@ -272,6 +305,6 @@ void loop(){
  queueDisplay(now);
  if(!activeCommand.isEmpty()&&(engine->state()==h2t::State::Completed||engine->state()==h2t::State::Fault||engine->state()==h2t::State::Locked||engine->state()==h2t::State::Stopped)){acknowledge(activeCommand.c_str(),engine->state()==h2t::State::Completed?"COMPLETED":"FAILED");for(int i=0;i<32;++i)if(ledger[i].id==activeCommand){ledger[i].status=engine->state()==h2t::State::Completed?"COMPLETED":"FAILED";saveLedger(i);}
  activeCommand="";}
- if(onboarding.publishNow.exchange(false)||uint32_t(now-lastPublish)>=onboarding.telemetrySeconds.load()*1000){lastPublish=now;JsonDocument doc;doc["schema_version"]=1;doc["event_id"]=bootId+"-"+String(++sequence);doc["boot_id"]=bootId;doc["sequence"]=sequence;time_t clock=time(nullptr);doc["timestamp"]=clock>1700000000?clock:0;doc["timestamp_quality"]=clock>1700000000?"SYNCED":"UNKNOWN";if(sensorValid)doc["moisture_percent"]=moisture;else doc["moisture_percent"]=nullptr;if(rawAdc>=0)doc["raw_adc"]=rawAdc;doc["sample_age_ms"]=uint32_t(now-lastSample);doc["calibrated"]=config.calibrated;doc["commissioned"]=config.commissioned;doc["mode"]=h2t::displayMode(config.mode);doc["emergency_locked"]=engine->locked();doc["lock_recovery_id"]=prefs.getString("recovery_id");doc["lock_recovery_ack"]=prefs.getString("recovery_ack");doc["sensor_quality"]=sensorValid?"VALID":"INVALID";doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;h2t::writeWateringConfig(doc["irrigation_config"].to<JsonObject>(),config);queueJson(doc);}
+ if(onboarding.publishNow.exchange(false)||uint32_t(now-lastPublish)>=onboarding.telemetrySeconds.load()*1000){lastPublish=now;JsonDocument doc;doc["schema_version"]=1;doc["event_id"]=bootId+"-"+String(++sequence);doc["boot_id"]=bootId;doc["sequence"]=sequence;time_t clock=time(nullptr);doc["timestamp"]=clock>1700000000?clock:0;doc["timestamp_quality"]=clock>1700000000?"SYNCED":"UNKNOWN";if(sensorValid)doc["moisture_percent"]=moisture;else doc["moisture_percent"]=nullptr;if(rawAdc>=0)doc["raw_adc"]=rawAdc;doc["sample_age_ms"]=uint32_t(now-lastSample);doc["calibrated"]=config.calibrated;doc["commissioned"]=config.commissioned;doc["mode"]=h2t::displayMode(config.mode);doc["emergency_locked"]=engine->locked();doc["lock_recovery_id"]=prefs.getString("recovery_id");doc["lock_recovery_ack"]=prefs.getString("recovery_ack");doc["sensor_quality"]=sensorValid?"VALID":"INVALID";doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops.load();h2t::writeWateringConfig(doc["irrigation_config"].to<JsonObject>(),config);queueJson(doc);}
  delay(1);
 }

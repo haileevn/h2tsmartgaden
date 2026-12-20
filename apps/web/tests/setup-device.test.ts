@@ -28,9 +28,25 @@ describe("USB setup protocol",()=>{
   fake.send('x'.repeat(17000)+'\n');fake.send('{"id":1,"protocol":"h2t-setup-v1","error":"Cửa sổ đã đóng"}\n');
   await rejected;await device.close();
  });
+ it("accepts a delayed reply after 12 seconds without resending a mutation",async()=>{
+  vi.useFakeTimers();const fake=fakePort(),device=new SetupDevice(fake.port);await device.open();
+  const result=device.request("clear_emergency_lock",{recovery_id:"one-use-ticket"});
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(fake.writes).toHaveLength(1);
+  fake.send('{"id":1,"protocol":"h2t-setup-v1","pending":true}\n');
+  expect((await result).pending).toBe(true);await device.close();vi.useRealTimers();
+ });
+ it("times out even if the OS write has not completed, without retrying it",async()=>{
+  vi.useFakeTimers();const fake=fakePort();let finishWrite!:()=>void;
+  Object.defineProperty(fake.port,"writable",{value:new WritableStream<Uint8Array>({write(){return new Promise<void>(resolve=>{finishWrite=resolve;});}})});
+  const device=new SetupDevice(fake.port);await device.open();
+  const expired=expect(device.request("clear_emergency_lock")).rejects.toThrow("ESP32 chưa trả lời sau 30 giây");
+  await vi.advanceTimersByTimeAsync(30001);await expired;
+  finishWrite();await Promise.resolve();await device.close();vi.useRealTimers();
+ });
  it("times out unsupported firmware and rejects in-flight calls on disconnect",async()=>{
   vi.useFakeTimers();const fake=fakePort(),device=new SetupDevice(fake.port);await device.open();
-  const expired=expect(device.request("status")).rejects.toThrow("ESP32 chưa trả lời");await vi.advanceTimersByTimeAsync(12001);await expired;
+  const expired=expect(device.request("status")).rejects.toThrow("ESP32 chưa trả lời sau 30 giây");await vi.advanceTimersByTimeAsync(30001);await expired;
   const disconnected=expect(device.request("status")).rejects.toThrow("Đã đóng USB");await device.close();await disconnected;vi.useRealTimers();
  });
 });

@@ -27,6 +27,7 @@ export default function WateringConfig({status,busy,prepareRecovery,confirmRecov
    const next=await request<DeviceStatus>("status");
    if(next.hardware_id!==status.hardware_id)throw Error("Thiết bị USB đã thay đổi trong lúc phục hồi.");
    onStatus(next);
+   if(next.lock_recovery_state==="FAILED")throw Error("ESP32 từ chối phục hồi an toàn. Khóa vẫn được giữ; kiểm tra nút Setup, ADC mới và phiếu còn hạn rồi thử lại.");
    if(next.emergency_locked===false&&next.mode==="DISABLED"&&next.commissioned===false&&next.lock_recovery_id===ticket.recovery_id){
     setMode("DISABLED");setPhysical(false);setSaved(false);setRecoveryReceipt(ticket.recovery_id);
     await checkRecovery(ticket.recovery_id);return;

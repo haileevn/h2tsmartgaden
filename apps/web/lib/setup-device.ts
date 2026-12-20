@@ -51,9 +51,10 @@ export class SetupDevice {
   async request<T=Record<string,unknown>>(method:string,body:Record<string,unknown>={}):Promise<T> {
     if(!this.writer||this.stopped)throw new Error("Chưa kết nối USB");
     const id=++this.nextId;
-    const result=new Promise<Reply>((resolve,reject)=>{const timer=setTimeout(()=>{this.pending.delete(id);reject(new Error("ESP32 chưa trả lời. Kiểm tra firmware H2T và cửa sổ cài đặt."));},12000);this.pending.set(id,{resolve,reject,timer});});
-    try {await this.writer.write(new TextEncoder().encode(JSON.stringify({...body,method,id})+"\n"));}
-    catch {this.fail(new Error("Không gửi được dữ liệu qua USB"));}
+    const result=new Promise<Reply>((resolve,reject)=>{const timer=setTimeout(()=>{this.pending.delete(id);reject(new Error("ESP32 chưa trả lời sau 30 giây. Kiểm tra firmware H2T, cửa sổ cài đặt và kết nối USB."));},30000);this.pending.set(id,{resolve,reject,timer});});
+    // Do not await a blocked OS write before observing the reply timeout.
+    void this.writer.write(new TextEncoder().encode(JSON.stringify({...body,method,id})+"\n"))
+      .catch(()=>this.fail(new Error("Không gửi được dữ liệu qua USB")));
     return await result as T;
   }
   async close(){

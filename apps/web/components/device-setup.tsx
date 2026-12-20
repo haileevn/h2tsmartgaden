@@ -13,7 +13,7 @@ async function api(path:string,body?:unknown,tenant?:string){
  const data=await response.json();if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Không xử lý được yêu cầu');return data;
 }
 export default function DeviceSetup({studio=false}:{studio?:boolean}){
- const connection=useRef<SetupDevice|null>(null),busyRef=useRef(false),pollErrorShown=useRef(false);
+ const connection=useRef<SetupDevice|null>(null),busyRef=useRef(false),pollErrorShown=useRef(false),pollPending=useRef<Promise<void>|null>(null);
  const [studioAllowed,setStudioAllowed]=useState(false),[deviceAdmin,setDeviceAdmin]=useState(false),[accessChecked,setAccessChecked]=useState(false),[openNetwork,setOpenNetwork]=useState(false),[keepPassword,setKeepPassword]=useState(false);
  const lastWifi=useRef('');
  const [status,setStatus]=useState<DeviceStatus|null>(null),[tenants,setTenants]=useState<Tenant[]>([]),[tenant,setTenant]=useState(''),[allowed,setAllowed]=useState(false),[auth,setAuth]=useState(false),[supported,setSupported]=useState(false),[busy,setBusy]=useState(false),[networks,setNetworks]=useState<{ssid:string;rssi:number}[]>([]),[ticket,setTicket]=useState(''),[expires,setExpires]=useState(0),[seconds,setSeconds]=useState(Date.now()),[toast,setToast]=useState<{message:string;tone:ToastTone}|null>(null);
@@ -26,18 +26,20 @@ export default function DeviceSetup({studio=false}:{studio?:boolean}){
   const timer=setInterval(()=>setSeconds(Date.now()),1000);
   const poll=setInterval(()=>{
    const active=connection.current;
-   if(!active||busyRef.current||pollErrorShown.current)return;
-   active.request<DeviceStatus>('status').then(setStatus).catch(async e=>{
+   if(!active||busyRef.current||pollErrorShown.current||pollPending.current)return;
+   const pending=active.request<DeviceStatus>('status').then(data=>{if(connection.current===active)setStatus(data);}).catch(async e=>{
     if(connection.current!==active||pollErrorShown.current)return;
     pollErrorShown.current=true;connection.current=null;setStatus(null);
     await active.close().catch(()=>{});
     setToast({message:(e as Error).message,tone:"error"});
    });
+   pollPending.current=pending;
+   void pending.then(()=>{if(pollPending.current===pending)pollPending.current=null;},()=>{if(pollPending.current===pending)pollPending.current=null;});
   },3000);
   return()=>{clearInterval(timer);clearInterval(poll);void connection.current?.close().catch(()=>{});};
  },[]);
  useEffect(()=>{if(!status?.wifi_change||status.wifi_change===lastWifi.current)return;lastWifi.current=status.wifi_change;if(status.wifi_change==='CONNECTED'||status.wifi_change==='FAILED')setToast({message:status.wifi_message||'Đã cập nhật kết nối',tone:status.wifi_change==='CONNECTED'?'success':'error'});},[status]);
- async function work(fn:()=>Promise<void>){busyRef.current=true;setBusy(true);setToast(null);try{await fn();}catch(e){const error=e as Error;setToast({message:error.message,tone:"error"});if(/ESP32 chưa trả lời|Mất kết nối USB|Không gửi được dữ liệu/.test(error.message)){const active=connection.current;connection.current=null;setStatus(null);pollErrorShown.current=true;await active?.close().catch(()=>{});}}finally{busyRef.current=false;setBusy(false);}}
+ async function work(fn:()=>Promise<void>){busyRef.current=true;setBusy(true);setToast(null);try{await pollPending.current;await fn();}catch(e){const error=e as Error;setToast({message:error.message,tone:"error"});if(/ESP32 chưa trả lời|Mất kết nối USB|Thiết bị đã ngắt USB|Không gửi được dữ liệu/.test(error.message)){const active=connection.current;connection.current=null;setStatus(null);pollErrorShown.current=true;await active?.close().catch(()=>{});}}finally{busyRef.current=false;setBusy(false);}}
  async function choose(){
   // Invoke the chooser synchronously within the click gesture.
   const chooser=navigator.serial.requestPort();

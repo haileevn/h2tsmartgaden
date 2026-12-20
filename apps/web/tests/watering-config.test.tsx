@@ -115,3 +115,20 @@ it("does not claim cloud recovery when USB succeeds but MQTT evidence is pending
  expect((screen.getByRole("button",{name:"Lưu cấu hình vận hành"}) as HTMLButtonElement).disabled).toBe(true);
  expect(screen.queryByText(/Đã xác nhận phục hồi USB và server/)).toBeNull();
 });
+
+it("keeps the session and lock when firmware rejects a local recovery",async()=>{
+ let submitted=false;const errors:string[]=[];
+ const confirmRecovery=vi.fn();
+ const request=vi.fn(async<T,>(method:string):Promise<T>=>{
+  if(method==='clear_emergency_lock'){submitted=true;return {pending:true,recovery_id:'b58732f8-1dcd-4a92-859f-a533b0dacb6e'} as T;}
+  return {...lockedStatus,lock_recovery_state:submitted?'FAILED':'IDLE'} as T;
+ });
+ render(<WateringConfig status={lockedStatus} busy={false} request={request} prepareRecovery={async()=>({recovery_id:'b58732f8-1dcd-4a92-859f-a533b0dacb6e',expires:Date.now()/1000+120})} confirmRecovery={confirmRecovery} run={async fn=>{try{await fn();}catch(e){errors.push((e as Error).message);}}} onStatus={()=>{}}/>);
+ fireEvent.click(screen.getByRole('checkbox',{name:'Tôi đã ngắt nguồn 12V của van.'}));
+ fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã kiểm tra nguyên nhân khóa/}));
+ fireEvent.click(screen.getByRole('button',{name:'Gỡ khóa an toàn qua USB'}));
+ await waitFor(()=>expect(errors[0]).toMatch(/ESP32 từ chối phục hồi an toàn/));
+ expect(confirmRecovery).not.toHaveBeenCalled();
+ expect(request.mock.calls.filter(([method])=>method==='clear_emergency_lock')).toHaveLength(1);
+ expect(screen.getByText(/PERSISTED_LOCK/)).toBeTruthy();
+});

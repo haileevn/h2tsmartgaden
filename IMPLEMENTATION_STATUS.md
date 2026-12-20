@@ -239,3 +239,7 @@ Dashboard đã gom chức năng thành card có icon; menu mobile có lớp nề
 ## USB timeout và polling — 2026-12-20
 
 Trang `/setup` dừng polling status sau một timeout hoặc mất USB, đóng phiên Serial lỗi, xóa status/ADC cũ và chỉ hiện một toast. Nút **Chọn cổng USB** tạo phiên mới và reset cờ lỗi; lỗi không còn lặp mỗi 3 giây khi ESP32 đã rút hoặc không trả lời.
+
+## USB ổn định khi MQTT/TLS chậm — 2026-12-20
+
+Web Serial giữ phiên tối đa 30 giây cho một RPC để vượt qua reconnect ngắn; polling status không chồng lệnh với thao tác unlock/config và không dùng status cũ. Khi lỗi thật, phiên vẫn fail-closed và xóa status. Firmware tách onboarding/USB task khỏi task MQTT; TLS handshake MQTT và HTTPS bootstrap giới hạn 5 giây để broker hoặc port 8883 chậm không chặn status, calibration hay recovery RPC. Phiếu phục hồi vẫn yêu cầu giữ nút Setup, van OFF, ADC mới và khóa bền; thời gian xử lý cục bộ vẫn giới hạn 5 giây; lấy monotonic time mới sau khi nhận mailbox để tránh phép trừ unsigned bị underflow khi task chuyển ngữ cảnh. Đã build bốn board, 85 Vitest (gồm USB chậm 15s, OS write bị treo, polling đơn luồng khi unlock, timeout thật và recovery FAILED), 30 Pytest (hai tenant, quyền, replay/expiry, firmware package), 23 native safety scenarios, sensor native, TypeScript, Next production build và Ruff. Chưa HARDWARE_VERIFIED; không nạp board hoặc mở van thật. Dashboard firmware mới có nhãn USB2; chỉ redeploy web không thay firmware trên box.

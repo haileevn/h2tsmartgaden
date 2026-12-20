@@ -77,7 +77,7 @@ class Onboarding {
    res["factory_ready"]=true;res["paired"]=!store.getString("device_id").isEmpty();
    res["setup_active"]=active.load();res["telemetry_seconds"]=telemetrySeconds.load();
    res["mqtt"]=mqttConnected.load();res["label"]=profile["label"]|"H2T Smart Pot";
-   res["journal_ready"]=journalReady.load();res["firmware"]="H2T V5 · " H2T_CHIP_FAMILY;res["board_id"]=H2T_PROFILE_ID;res["setup_pin"]=H2T_SETUP_PIN;res["soil_pin"]=H2T_SOIL_ADC;res["valve_pin"]=H2T_VALVE_PIN;
+   res["journal_ready"]=journalReady.load();res["firmware"]="H2T V5 · " H2T_CHIP_FAMILY " · USB2";res["board_id"]=H2T_PROFILE_ID;res["setup_pin"]=H2T_SETUP_PIN;res["soil_pin"]=H2T_SOIL_ADC;res["valve_pin"]=H2T_VALVE_PIN;
    auto indicator=indicatorSnapshot(WiFi.status()==WL_CONNECTED);
    res["oled_connected"]=oledAddress.load()!=0;res["oled_address"]=oledAddress.load();res["oled_sda"]=H2T_OLED_SDA;res["oled_scl"]=H2T_OLED_SCL;res["led_pin"]=H2T_STATUS_LED_PIN;res["led_pattern"]=h2t::connectionLabel(indicator);
    res["wifi_change"]=wifiPhase;res["wifi_message"]=wifiMessage;res["studio_supported"]=true;
@@ -89,7 +89,7 @@ class Onboarding {
    res["mode"]=sensor.mode;res["emergency_locked"]=sensor.locked;
    res["lock_reason"]=sensor.lockReason;res["lock_recovery_supported"]=true;res["lock_recovery_id"]=sensor.recoveryId;
    res["lock_recovery_pending"]=!sensor.recoveryConfirmed;
-   res["lock_recovery_state"]=clearLockDone.load()?(clearLockSuccess.load()?"CLEARED":"IDLE"):"PENDING";
+   res["lock_recovery_state"]=clearLockDone.load()?(clearLockSuccess.load()?"CLEARED":recoveryId[0]?"FAILED":"IDLE"):"PENDING";
    res["start_threshold"]=sensor.startThreshold;res["target_moisture"]=sensor.targetMoisture;res["target_delta"]=sensor.targetDelta;res["minimum_moisture_improvement"]=sensor.minimumImprovement;
    res["pulse_seconds"]=sensor.pulseMs/1000;res["soak_seconds"]=sensor.soakMs/1000;res["max_valve_on_seconds"]=sensor.maxOnMs/1000;res["max_session_seconds"]=sensor.maxSessionMs/1000;res["max_daily_valve_on_seconds"]=sensor.dailyBudgetMs/1000;res["cooldown_seconds"]=sensor.cooldownMs/1000;res["sensor_stale_timeout"]=sensor.staleMs/1000;res["max_cycles"]=sensor.maxCycles;res["offline_auto_enabled"]=sensor.offlineAuto;res["stop_mode"]=sensor.stopMode==0?"ABSOLUTE_TARGET":sensor.stopMode==1?"RELATIVE_DELTA":sensor.stopMode==2?"FIXED_DURATION":"COMBINED";
    if(sensor.calibrated){res["dry_adc"]=sensor.dry;res["wet_adc"]=sensor.wet;}
@@ -232,7 +232,7 @@ class Onboarding {
   if(ticket.isEmpty()||!store.getString("device_id").isEmpty())return;
   bootstrapRetry=millis()+15000;
   if(time(nullptr)<1700000000){cloudState="Chờ đồng bộ giờ để xác minh TLS";return;}
-  WiFiClientSecure client;client.setCACert(H2T_CLOUD_CA);client.setTimeout(5);
+  WiFiClientSecure client;client.setCACert(H2T_CLOUD_CA);client.setTimeout(5);client.setHandshakeTimeout(5);
   HTTPClient http;http.useHTTP10(true);http.setConnectTimeout(5000);http.setTimeout(5000);
   if(!http.begin(client,"https://sg.h2t.dev/api/v1/provisioning/bootstrap")){cloudState="Không khởi tạo được HTTPS";return;}
   http.addHeader("Content-Type","application/json");
@@ -272,6 +272,7 @@ public:
   return h2t::connectionIndicator(setupActive(),wifi,true,requested.load()?h2t::SetupConnectionPhase::AwaitingInput:setupPhase.load());
  }
  String cloud(){return store.getString("cloud");}
+ bool paired(){return !store.getString("device_id").isEmpty();}
  h2t::DisplayPreferences displayPreferencesSnapshot() const{return displayPrefs;}
  void displaySetupSnapshot(h2t::DisplayNetwork& snapshot) const {
   // Called only by the network owner. Do not expose home Wi-Fi/MQTT secrets.

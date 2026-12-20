@@ -148,3 +148,7 @@ Dashboard không hiển thị link USB/firmware cho phiên chưa xác thực. `/
 ## ADR — USB timeout phải fail closed và dừng polling (2026-12-20)
 
 Status polling trên Web Serial không được giữ `connection.current` sau timeout. Khi RPC status, calibration hoặc config báo timeout/mất cổng, UI đóng reader/writer, xóa status/ADC cũ, dừng timer polling và chỉ hiển thị một toast. Người dùng phải chọn lại cổng để tạo phiên mới; dữ liệu từ lần đọc trước không được dùng làm bằng chứng cho thao tác tiếp theo.
+
+## ADR — USB service console không phụ thuộc MQTT TLS (2026-12-20)
+
+Onboarding/Web Serial chạy task riêng với queue snapshot cấu hình broker; task MQTT là consumer duy nhất của TLS, PubSubClient và offline journal. Vì vậy DNS/TCP/TLS reconnect không khóa serial parser, status hoặc recovery. Handshake MQTT và HTTPS bootstrap có giới hạn 5 giây. Web Serial chờ 30 giây cho từng RPC, serialize polling với thao tác người dùng và vẫn xóa phiên khi timeout thật. Emergency lock không bị bypass: recovery vẫn cần ticket server, Setup GPIO đang giữ, ADC mới, van OFF, DISABLED và bằng chứng MQTT sau đó.
