@@ -218,4 +218,6 @@ Trang `/setup` luôn hiển thị khu vực cấu hình tưới và nút **Lưu 
 
 ## Mật khẩu AP trên OLED khi Setup — 2026-12-20
 
-Trong cửa sổ Setup 10 phút, OLED hiển thị SSID `H2T-Setup-XXXXXX`, mật khẩu `MK:` 16 ký tự và hướng dẫn mở `192.168.4.1`. Mật khẩu chỉ nằm trong snapshot OLED cục bộ khi Setup còn hiệu lực và mạng snapshot còn mới; không đưa vào telemetry, MQTT, API cloud hoặc Studio. Khi hết hạn Setup, Setup đóng, lỗi/khóa ưu tiên hoặc snapshot cũ, mật khẩu không được render. Đã chạy native display tests với hết hạn, rollover, snapshot cũ và khóa; bốn target PlatformIO build/export thành công. Chưa HARDWARE_VERIFIED.
+Trong cửa sổ Setup 10 phút, OLED hiển thị SSID `H2T-Setup-XXXXXX`, mật khẩu `MK:` 16 ký tự và hướng dẫn mở `192.168.4.1`. Mật khẩu chỉ nằm trong snapshot OLED cục bộ khi Setup còn hiệu lực và mạng snapshot còn mới; không đưa vào telemetry, MQTT, API cloud hoặc Studio. Khi hết hạn Setup, Setup đóng hoặc snapshot cũ, mật khẩu không được render. Trong Setup có khóa/lỗi, SSID và MK vẫn hiện ở dòng 1/5, giữ đầy đủ cảnh báo ở hai dòng cuối. Đã chạy native display tests với hết hạn, rollover, snapshot cũ và khóa; bốn target PlatformIO build/export thành công. Chưa HARDWARE_VERIFIED.
+
+Kiểm chứng gói OLED Setup: 14 Pytest package/board/Studio, 77 Vitest, TypeScript và native display đã qua. Bốn release mới: C3 `5cb6e4113f0b0b50`, ESP32 `fc876b7c3c057c18`, S2 `9a65a7ce2199bcda`, S3 `7fcdf0bcad1b850c`. Không nạp board hoặc mở van thật.
