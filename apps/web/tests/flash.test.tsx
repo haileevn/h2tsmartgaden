@@ -26,6 +26,7 @@ vi.mock("../lib/flash-device", () => ({
   connectDevice: deviceMock.connect,
   writeFirmware: deviceMock.write,
   disconnectDevice: deviceMock.disconnect,
+  resetDevice: deviceMock.reset,
 }));
 vi.mock("next/link", () => ({
   default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
@@ -210,13 +211,8 @@ describe("Trang nạp USB", () => {
     fireEvent.click(write);
     await screen.findByText("Firmware đã được nạp và xác minh");
     expect(deviceMock.write).toHaveBeenCalledTimes(1);
-    expect(deviceMock.reset).not.toHaveBeenCalled();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Khởi động lại ESP32" }),
-    );
-    await waitFor(() =>
-      expect(deviceMock.reset).toHaveBeenCalledWith("hard_reset"),
-    );
+    await waitFor(() => expect(deviceMock.reset).toHaveBeenCalledWith(connected));
+    expect(deviceMock.write.mock.invocationCallOrder[0]).toBeLessThan(deviceMock.reset.mock.invocationCallOrder[0]);
     await waitFor(() => expect(deviceMock.disconnect).toHaveBeenCalled());
   });
   it("hủy hộp chọn cổng không ghi thiết bị", async () => {
@@ -257,6 +253,7 @@ describe("Trang nạp USB", () => {
     const checksumMessages = await screen.findAllByText(/Checksum SHA-256/);
     expect(checksumMessages.length).toBeGreaterThan(0);
     expect(deviceMock.write).not.toHaveBeenCalled();
+    expect(deviceMock.reset).not.toHaveBeenCalled();
   });
   it("lỗi ghi không báo thành công và đóng cổng", async () => {
     await select();
@@ -266,6 +263,38 @@ describe("Trang nạp USB", () => {
     await screen.findByText("USB disconnected");
     expect(screen.queryByText("Firmware đã được nạp và xác minh")).toBeNull();
     expect(deviceMock.disconnect).toHaveBeenCalled();
+    expect(deviceMock.reset).not.toHaveBeenCalled();
+  });
+  it("reset lỗi giữ kết quả ghi và cho thử lại mà không ghi firmware lần nữa", async () => {
+    await select();
+    deviceMock.reset.mockRejectedValueOnce(Error("signal failed"));
+    confirm();
+    fireEvent.click(screen.getByRole("button", {name:/Nạp H2T Firmware/}));
+    await screen.findAllByText(/Không gửi trọn tín hiệu khởi động lại:/);
+    expect(screen.getByText("Firmware đã được nạp và xác minh")).toBeTruthy();
+    expect(deviceMock.disconnect).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", {name:"Đã gửi tín hiệu khởi động lại"})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name:"Khởi động lại ESP32"}));
+    await waitFor(()=>expect(deviceMock.reset).toHaveBeenCalledTimes(2));
+    await waitFor(()=>expect(deviceMock.disconnect).toHaveBeenCalledTimes(1));
+    expect(deviceMock.write).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole("button", {name:"Đã gửi tín hiệu khởi động lại"}) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("giữ khóa thao tác khi reset và USB ngắt không làm mất kết quả xác minh", async () => {
+    let finish!:()=>void;
+    deviceMock.reset.mockImplementationOnce(()=>new Promise<void>(resolve=>{finish=resolve}));
+    await select();confirm();
+    fireEvent.click(screen.getByRole("button",{name:/Nạp H2T Firmware/}));
+    await screen.findByRole("button",{name:"Đang khởi động lại…"});
+    expect((screen.getByRole("button",{name:"Đang khởi động lại…"}) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button",{name:"Chọn cổng khác"}) as HTMLButtonElement).disabled).toBe(true);
+    const event=new Event("disconnect");
+    Object.defineProperty(event,"target",{value:connected.port});
+    serial.dispatchEvent(event);
+    finish();
+    await waitFor(()=>expect(deviceMock.disconnect).toHaveBeenCalled());
+    expect(screen.getByText("Firmware đã được nạp và xác minh")).toBeTruthy();
+    expect(screen.queryByText(/Thiết bị đã rút USB/)).toBeNull();
   });
   it("rút USB cập nhật lỗi và khóa nạp", async () => {
     await select();
@@ -317,6 +346,7 @@ describe("Trang nạp USB", () => {
       ).disabled,
     ).toBe(true);
     expect(screen.queryByText("Firmware đã được nạp và xác minh")).toBeNull();
+    expect(deviceMock.reset).not.toHaveBeenCalled();
     finish();
     await screen.findByText("Firmware đã được nạp và xác minh");
   });

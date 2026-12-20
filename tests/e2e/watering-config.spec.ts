@@ -23,7 +23,7 @@ test('USB cấu hình tưới từ hiệu chuẩn đã lưu, chờ reboot và kh
  await section.getByLabel('Mục tiêu dừng (%)',{exact:true}).fill('70');
  await section.getByLabel('Pulse mở van (giây)',{exact:true}).fill('5');
  await expect(section.getByRole('button',{name:'Lưu cấu hình vận hành'})).toBeDisabled();
- await page.getByRole('checkbox',{name:'Tôi đã ngắt nguồn van và xác nhận hiệu chuẩn từ số đo thực tế.'}).check();
+ await section.getByRole('checkbox',{name:/Tôi đã ngắt nguồn 12V/}).check();
  await section.getByRole('checkbox',{name:/Tôi đã kiểm tra an toàn vật lý/}).check();
  await section.getByRole('button',{name:'Lưu cấu hình vận hành'}).click();
  await expect(section.getByRole('status')).toContainText('chờ áp dụng');

@@ -128,3 +128,22 @@ export async function writeFirmware(
 export async function disconnectDevice(device: ConnectedDevice) {
   await device.transport.disconnect();
 }
+
+export async function resetDevice(device: ConnectedDevice): Promise<void> {
+  // Match esptool HardReset: release BOOT, pulse EN, then release it.
+  // The pinned esptool-js HardReset only deasserts RTS. The USB download-mode
+  // reset sequence is for entering the bootloader and must not be used here.
+  const { transport } = device;
+  try {
+    await transport.setDTR(false);
+    await transport.setRTS(true);
+    // Covers esptool's longer USB-OTG hold as well as USB-Serial/JTAG/UART.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await transport.setRTS(false);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  } catch (error) {
+    await transport.setDTR(false).catch(() => {});
+    await transport.setRTS(false).catch(() => {});
+    throw error;
+  }
+}

@@ -19,7 +19,7 @@ Trang kiểm tra lại quyền trước kết nối, định kỳ khi chờ và 
 5. Nhấn Nạp H2T Firmware. Trang tải đủ bốn tệp, kiểm tra SHA-256 và địa chỉ trước khi ghi.
 6. Trang đọc bảng phân vùng hiện tại. Mặc định chỉ tiếp tục khi bảng đang trống hoặc khớp hoàn toàn profile H2T. Với board đang chạy firmware khác, có thể chọn thêm xác nhận Cài mới nếu bảng phân vùng khác. Lựa chọn này có thể làm dữ liệu/cấu hình của layout cũ không còn dùng được hoặc bị ghi đè, cần sao lưu trước. Không có thao tác erase toàn bộ chip.
 7. Giữ nguyên USB trong lúc nạp. esptool-js đối chiếu MD5 từng ảnh với dữ liệu trên flash. Chỉ khi mọi tệp hợp lệ mới hiển thị hoàn tất.
-8. Nhấn Khởi động lại ESP32 hoặc RESET trên board. Nạp firmware không tự xác nhận commissioning.
+8. Trang tự gửi tín hiệu khởi động lại và đóng cổng USB sau khi xác minh. Thả BOOT và RESET/EN. Nếu gửi reset lỗi, thử nút Khởi động lại ESP32; nếu board vẫn chưa chạy, nhấn rồi thả RESET/EN một lần. Nạp firmware không tự xác nhận commissioning.
 
 Khi cài mới, firmware mặc định DISABLED. Nếu NVS đã có cấu hình, chế độ tưới cũ vẫn được giữ. Kiểm tra cấu hình trước khi cấp lại nguồn van.
 
@@ -56,3 +56,7 @@ Build Next.js và firmware, unit tests package/checksum/flow và browser E2E đ�
 ## Nhiều dòng ESP32
 
 Trang nạp hiện có bộ chọn bốn board C3/ESP32/S2/S3, sơ đồ SVG tương tác và bảng nối chân ngay trên trang. Xem [multiboard-firmware.md](multiboard-firmware.md) để đối chiếu flash size, pin map, cổng USB và các giới hạn phần cứng. C3 mặc định giữ API cũ; các gói khác qua endpoint bảo vệ riêng theo board. Không đổi board khi đang nối USB hoặc ghi.
+
+## Tự khởi động lại sau khi nạp
+
+Sau khi bốn tệp đã được SHA-256/MD5 xác minh, trang tự gửi xung reset qua USB rồi đóng cổng. Trang thả DTR/BOOT, tạo xung RTS/EN 200 ms rồi thả RTS; không dùng chuỗi reset để vào bootloader. Không giữ BOOT hoặc RESET/EN trong bước này. Nếu xung bị lỗi, kết quả ghi vẫn được giữ là đã xác minh, nút **Khởi động lại ESP32** cho phép thử lại mà không ghi firmware lần nữa. Chưa xác nhận phần cứng đã chạy cho đến khi OLED/USB báo lại.

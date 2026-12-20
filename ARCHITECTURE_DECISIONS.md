@@ -120,3 +120,11 @@ Ngưỡng và giới hạn vận hành được lưu trực tiếp trên ESP32 q
 Telemetry gửi `irrigation_config` cùng mode/calibration/commissioning. API chỉ lưu reported config sau schema/range/mode check, giữ tenant scope, sequence/boot replay guard và dùng threshold/target đã báo cho approval/task evidence. Cloud không gửi remote config xuống hardware trong thay đổi này; cấu hình thật chỉ được ghi qua USB vật lý. Van thường đóng 12VDC và module ZX-517 vẫn cần đối chiếu terminal, diode, mass chung và kiểm tra không tải trước khi cấp nguồn.
 
 USB save tách bằng chứng ACK lưu NVS khỏi thao tác đọc trạng thái sau đó: ACK hợp lệ chỉ xác nhận đã lưu/chờ reboot, không khẳng định cấu hình đã chạy. Có thể đọc lại status tối đa 5 lần trước khi ghi để chờ mẫu mới; không tự retry lệnh ghi, không tự reset hay mở van. RESET/EN giữ MCU không chạy, BOOT dùng cho nạp; cửa sổ cấu hình chỉ mở bằng nút Setup theo catalog.
+
+## ADR — Reset sau khi Web Serial ghi xong (2026-12-20)
+
+Chỉ phát xung reset sau khi `writeFlash` trả thành công và esptool-js đã đối chiếu MD5. Thả DTR/BOOT, giữ RTS/EN reset 200 ms rồi thả RTS và chờ 200 ms trước đóng cổng; theo HardReset esptool Python, tránh chuỗi vào bootloader. Lỗi reset không làm mất trạng thái ghi đã xác minh và cho phép retry reset, nhưng không tự ghi lại firmware. Reset không phải commissioning hoặc bằng chứng thiết bị đã boot.
+
+## ADR — Điều kiện hiển thị lưu cấu hình tưới (2026-12-20)
+
+Web luôn hiển thị khu vực và nút lưu để nêu từng blocker. Chỉ cho gửi `configure_watering` khi firmware báo hỗ trợ, Setup window mở, calibration và ADC mới hợp lệ, nguồn van đã ngắt, cùng xác nhận vật lý nếu mode khác DISABLED. RESET/EN hoặc BOOT không được giữ trong lúc USB RPC; nút Setup GPIO riêng phải được giữ khi gửi. Firmware cũ không nhận RPC nên web dẫn thẳng về `/flash` thay vì giả vờ lưu.

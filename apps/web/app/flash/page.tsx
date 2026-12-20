@@ -30,6 +30,7 @@ import {
 import {
   connectDevice,
   disconnectDevice,
+  resetDevice,
   writeFirmware,
   type ConnectedDevice,
 } from "../../lib/flash-device";
@@ -46,6 +47,7 @@ type Stage =
   | "connected"
   | "checking"
   | "writing"
+  | "resetting"
   | "done"
   | "error";
 export default function FlashPage() {
@@ -71,7 +73,7 @@ export default function FlashPage() {
     [progress, setProgress] = useState(0),
     [currentFile, setCurrentFile] = useState(""),
     [logs, setLogs] = useState<string[]>([]),
-    [rebooted, setRebooted] = useState(false),
+    [resetSent, setResetSent] = useState(false),
     [portLost, setPortLost] = useState(false),
     [toast, setToast] = useState<{message:string;tone:ToastTone}|null>(null);
   const device = useRef<ConnectedDevice | null>(null),
@@ -89,9 +91,10 @@ export default function FlashPage() {
         ].slice(-250),
       );
   }, []);
-  const busy = ["selecting", "connecting", "checking", "writing"].includes(
+  const busy = ["selecting", "connecting", "checking", "writing", "resetting"].includes(
     stage,
   );
+  const verified = stage === "done" || stage === "resetting";
   const writing = stage === "checking" || stage === "writing";
   useEffect(()=>{if(error)setToast({message:error,tone:"error"})},[error]);
   async function reloadPackage(selected:BoardId=boardId) {
@@ -191,7 +194,7 @@ export default function FlashPage() {
     setSafe(false);
     setConfirmed(false);
     setReplaceLayout(false);
-    setRebooted(false);
+    setResetSent(false);
     try {
       // requestPort must execute directly from the user's click, before async module loading.
       const selected = await navigator.serial.requestPort();
@@ -273,10 +276,8 @@ export default function FlashPage() {
         },
       );
       finished.current = true;
-      setStage("done");
-      append(
-        "Hoàn tất. Tất cả tệp đã được đối chiếu MD5 với dữ liệu trong flash. Thiết bị đang chờ khởi động lại.",
-      );
+      append("Hoàn tất. Tất cả tệp đã được đối chiếu MD5 với dữ liệu trong flash.");
+      await restartVerifiedDevice();
     } catch (e) {
       setError(serialError(e));
       setStage("error");
@@ -289,21 +290,31 @@ export default function FlashPage() {
       active.current = false;
     }
   }
+  async function restartVerifiedDevice() {
+    const connected = device.current;
+    if (!connected) return;
+    setStage("resetting");
+    setError("");
+    append("Đang gửi tín hiệu khởi động lại ESP32… Thả nút BOOT và RESET/EN.");
+    try {
+      await resetDevice(connected);
+      setResetSent(true);
+      append("Đã gửi tín hiệu khởi động lại. Kiểm tra OLED/thiết bị; chưa xác nhận firmware đã chạy.");
+      await release();
+    } catch (e) {
+      const message = `Firmware đã được ghi và xác minh. Không gửi trọn tín hiệu khởi động lại: ${serialError(e)} Thả BOOT và RESET/EN rồi thử lại. Nếu USB đã ngắt hoặc board chưa chạy, nhấn rồi thả RESET/EN một lần hoặc rút/cắm lại USB.`;
+      setError(message);
+      append(message);
+    } finally {
+      setStage("done");
+    }
+  }
   async function reboot() {
-    if (active.current || !device.current || busy) return;
+    if (active.current || !device.current || busy || !finished.current) return;
     active.current = true;
     try {
-      await device.current.loader.after("hard_reset");
-      setRebooted(true);
-      append(
-        "Đã gửi tín hiệu khởi động lại. Kiểm tra thiết bị trước khi cấp nguồn van.",
-      );
-    } catch (e) {
-      setError(
-        `Firmware đã được ghi và xác minh. Không tự khởi động lại được: ${serialError(e)} Bạn có thể nhấn RESET hoặc cắm lại USB.`,
-      );
+      await restartVerifiedDevice();
     } finally {
-      await release();
       active.current = false;
     }
   }
@@ -326,7 +337,7 @@ export default function FlashPage() {
     URL.revokeObjectURL(url);
   }
   const status =
-    stage === "done"
+    verified
       ? "Đã nạp và xác minh"
       : writing
         ? "Đang nạp firmware"
@@ -394,7 +405,7 @@ export default function FlashPage() {
             <small>H2T SMART POT</small>
           </div>
         </div>
-        <section className="flash-board-select" aria-label="Chọn firmware theo board"><label>Dòng ESP32 / board tham chiếu<select aria-label="Chọn dòng ESP32" value={boardId} disabled={busy||Boolean(deviceInfo)||!boards.length} onChange={e=>{const id=e.target.value as BoardId;setBoardId(id);setSafe(false);setConfirmed(false);setReplaceLayout(false);setError("");setStage("idle");setProgress(0);setRebooted(false);void reloadPackage(id);}}>{boards.map(b=><option key={b.id} value={b.id} disabled={!b.available}>{b.name}{b.available?"":" · Chưa có gói build"}</option>)}</select></label><p>{deviceInfo?"Đóng cổng USB để đổi board. ":"Chọn đúng model trước khi kết nối. "}Trang tự kiểm tra chip và dung lượng flash, chặn nạp nhầm. <a href="#wiring-title">Xem sơ đồ đấu dây bên dưới</a>.</p></section>
+        <section className="flash-board-select" aria-label="Chọn firmware theo board"><label>Dòng ESP32 / board tham chiếu<select aria-label="Chọn dòng ESP32" value={boardId} disabled={busy||Boolean(deviceInfo)||!boards.length} onChange={e=>{const id=e.target.value as BoardId;setBoardId(id);setSafe(false);setConfirmed(false);setReplaceLayout(false);setError("");setStage("idle");setProgress(0);setResetSent(false);void reloadPackage(id);}}>{boards.map(b=><option key={b.id} value={b.id} disabled={!b.available}>{b.name}{b.available?"":" · Chưa có gói build"}</option>)}</select></label><p>{deviceInfo?"Đóng cổng USB để đổi board. ":"Chọn đúng model trước khi kết nối. "}Trang tự kiểm tra chip và dung lượng flash, chặn nạp nhầm. <a href="#wiring-title">Xem sơ đồ đấu dây bên dưới</a>.</p></section>
         <div className="flash-layout">
           <div className="flash-workflow">
             <div className="flash-status-bar">
@@ -446,9 +457,9 @@ export default function FlashPage() {
             )}
             <section className="flash-step">
               <div
-                className={`step-number ${deviceInfo || stage === "done" ? "complete" : ""}`}
+                className={`step-number ${deviceInfo || verified ? "complete" : ""}`}
               >
-                {deviceInfo || stage === "done" ? <Check size={18} /> : "01"}
+                {deviceInfo || verified ? <Check size={18} /> : "01"}
               </div>
               <div className="step-content">
                 <div className="step-title">
@@ -508,12 +519,12 @@ export default function FlashPage() {
               </div>
             </section>
             <section
-              className={`flash-step ${!deviceInfo && stage !== "done" ? "inactive" : ""}`}
+              className={`flash-step ${!deviceInfo && !verified ? "inactive" : ""}`}
             >
               <div
-                className={`step-number ${stage === "done" ? "complete" : ""}`}
+                className={`step-number ${verified ? "complete" : ""}`}
               >
-                {stage === "done" ? <Check size={18} /> : "02"}
+                {verified ? <Check size={18} /> : "02"}
               </div>
               <div className="step-content">
                 <div className="step-title">
@@ -528,7 +539,7 @@ export default function FlashPage() {
                   <input
                     type="checkbox"
                     checked={safe}
-                    disabled={!deviceInfo || busy || stage === "done"}
+                    disabled={!deviceInfo || busy || verified}
                     onChange={(e) => setSafe(e.target.checked)}
                   />
                   <span>
@@ -540,7 +551,7 @@ export default function FlashPage() {
                   <input
                     type="checkbox"
                     checked={confirmed}
-                    disabled={!deviceInfo || busy || stage === "done"}
+                    disabled={!deviceInfo || busy || verified}
                     onChange={(e) => setConfirmed(e.target.checked)}
                   />
                   <span>
@@ -552,7 +563,7 @@ export default function FlashPage() {
                   <input
                     type="checkbox"
                     checked={replaceLayout}
-                    disabled={!deviceInfo || busy || stage === "done"}
+                    disabled={!deviceInfo || busy || verified}
                     onChange={(e) => setReplaceLayout(e.target.checked)}
                   />
                   <span>
@@ -572,12 +583,12 @@ export default function FlashPage() {
               </div>
             </section>
             <section
-              className={`flash-step last ${!deviceInfo && stage !== "done" ? "inactive" : ""}`}
+              className={`flash-step last ${!deviceInfo && !verified ? "inactive" : ""}`}
             >
               <div
-                className={`step-number ${stage === "done" ? "complete" : ""}`}
+                className={`step-number ${verified ? "complete" : ""}`}
               >
-                {stage === "done" ? <Check size={18} /> : "03"}
+                {verified ? <Check size={18} /> : "03"}
               </div>
               <div className="step-content">
                 <div className="step-title">
@@ -587,17 +598,19 @@ export default function FlashPage() {
                 <p>
                   Trang kiểm tra đủ bốn tệp trước khi ghi và đối chiếu checksum
                   trong flash sau từng tệp. Giữ nguyên cáp USB trong quá trình
-                  nạp.
+                  nạp. Sau khi xác minh thành công, trang tự gửi tín hiệu khởi động lại và đóng cổng USB.
                 </p>
-                {stage === "done" ? (
+                {verified ? (
                   <div className="flash-success" role="status">
                     <CheckCircle2 size={25} />
                     <div>
                       <strong>Firmware đã được nạp và xác minh</strong>
                       <p>
-                        {rebooted
-                          ? "Đã gửi tín hiệu khởi động lại. Đóng cổng USB rồi mở Cài đặt Wi-Fi để ghép thiết bị."
-                          : "Nhấn Khởi động lại ESP32 để chạy firmware. Khi cài mới, firmware mặc định DISABLED."}
+                        {stage === "resetting"
+                          ? "Đang tự khởi động lại ESP32. Giữ USB kết nối và thả nút BOOT, RESET/EN."
+                          : resetSent
+                            ? "Đã gửi tín hiệu khởi động lại và đóng cổng USB. Kiểm tra OLED, rồi mở Cài đặt Wi-Fi để kết nối lại."
+                            : "Firmware đã được xác minh. Thả BOOT và RESET/EN rồi nhấn Khởi động lại ESP32; nếu board chưa chạy, nhấn rồi thả RESET/EN một lần."}
                       </p>
                     </div>
                   </div>
@@ -645,15 +658,15 @@ export default function FlashPage() {
                     </div>
                   </>
                 )}
-                {stage === "done" && (
+                {verified && (
                   <div className="flash-actions">
                     <button
                       className="flash-button primary"
                       onClick={reboot}
-                      disabled={busy || !deviceInfo || portLost || rebooted}
+                      disabled={busy || !deviceInfo || portLost || resetSent}
                     >
                       <RefreshCw size={16} />
-                      {rebooted ? "Đã khởi động lại" : "Khởi động lại ESP32"}
+                      {stage === "resetting" ? "Đang khởi động lại…" : resetSent ? "Đã gửi tín hiệu khởi động lại" : "Khởi động lại ESP32"}
                     </button>
                     <button
                       className="flash-button secondary"

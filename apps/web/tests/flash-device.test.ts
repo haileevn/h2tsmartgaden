@@ -5,6 +5,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import {
   connectDevice,
   writeFirmware,
+  resetDevice,
   type ConnectedDevice,
 } from "../lib/flash-device";
 import type { FirmwareManifest } from "../lib/firmware";
@@ -20,7 +21,7 @@ const mocks = vi.hoisted(() => ({
     flashMd5sum: vi.fn(),
     writeFlash: vi.fn(),
   },
-  transport: { disconnect: vi.fn() },
+  transport: { disconnect: vi.fn(), setDTR: vi.fn(), setRTS: vi.fn() },
 }));
 vi.mock("esptool-js", () => ({
   Transport: class {
@@ -209,4 +210,29 @@ describe('Nhiều dòng ESP32',()=>{
 it('không chạy stub nếu security response thiếu flags',async()=>{
  mocks.loader.getSecurityInfo.mockResolvedValue({parsedFlags:{},flashCryptCnt:0});
  await expect(connectDevice({} as SerialPort,()=>{})).rejects.toThrow('Không đọc được');expect(mocks.loader.runStub).not.toHaveBeenCalled();
+});
+
+
+describe("Khởi động từ flash", () => {
+  it.each(["ESP32-C3", "ESP32", "ESP32-S2", "ESP32-S3"])("%s thả BOOT trước xung reset rồi thả EN", async (chip) => {
+    vi.useFakeTimers();
+    try {
+      const signals: string[] = [];
+      mocks.transport.setDTR.mockImplementation(async (state:boolean)=>{signals.push(`D${Number(state)}`)});
+      mocks.transport.setRTS.mockImplementation(async (state:boolean)=>{signals.push(`R${Number(state)}`)});
+      const pending=resetDevice({...device,chip});
+      await vi.advanceTimersByTimeAsync(199);
+      expect(signals).toEqual(["D0", "R1"]);
+      await vi.advanceTimersByTimeAsync(201);
+      await pending;
+      expect(signals).toEqual(["D0", "R1", "R0"]);
+      expect(mocks.loader.writeFlash).not.toHaveBeenCalled();
+    } finally {vi.useRealTimers();}
+  });
+  it("lỗi tín hiệu được báo và vẫn cố thả EN/BOOT", async () => {
+    mocks.transport.setRTS.mockRejectedValueOnce(Error("USB lost"));
+    await expect(resetDevice(device)).rejects.toThrow("USB lost");
+    expect(mocks.transport.setDTR).toHaveBeenLastCalledWith(false);
+    expect(mocks.transport.setRTS).toHaveBeenLastCalledWith(false);
+  });
 });

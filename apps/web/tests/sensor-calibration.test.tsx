@@ -23,7 +23,7 @@ it('saves measured references only after source checks and explicit valve power 
  await waitFor(()=>expect(screen.getByText('Mốc khô:').textContent).toContain('3000'));
  value={...base,raw_adc:1200};fireEvent.click(screen.getByRole('button',{name:'Lấy mốc ướt'}));
  await waitFor(()=>expect(screen.getByText('Mốc ướt:').textContent).toContain('1200'));
- expect(save.disabled).toBe(true);fireEvent.click(screen.getByRole('checkbox'));expect(save.disabled).toBe(false);
+ expect(save.disabled).toBe(true);fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã ngắt nguồn van và xác nhận hiệu chuẩn/}));expect(save.disabled).toBe(false);
  fireEvent.click(save);await screen.findByRole('status');
  expect(writes).toEqual([{method:'calibrate_sensor',body:{dry_adc:3000,wet_adc:1200}}]);
 });
@@ -65,4 +65,10 @@ it('reports stale sample age without suggesting that USB proves sensor validity'
  await waitFor(()=>expect(errors).toHaveLength(1));
  expect(errors[0]).toContain('12000 ms');
  expect(errors[0]).not.toContain('AOUT');
+});
+
+it('keeps watering controls visible even when old firmware omits sensor support',()=>{
+ render(<SensorCalibration status={{...base,sensor_supported:false}} busy={false} request={async<T,>()=>({} as T)} run={fn=>fn()} onStatus={()=>{}}/>);
+ expect(screen.getByRole('button',{name:'Lưu cấu hình vận hành'})).toBeTruthy();
+ expect(screen.getByText(/Firmware đang kết nối chưa báo hỗ trợ cấu hình tưới/)).toBeTruthy();
 });

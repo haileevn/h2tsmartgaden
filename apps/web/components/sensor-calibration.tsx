@@ -39,7 +39,7 @@ export default function SensorCalibration({status,busy,request,run,onStatus}:Pro
  <label className="wifi-checkbox"><input type="checkbox" checked={safe} onChange={e=>setSafe(e.target.checked)}/> Tôi đã ngắt nguồn van và xác nhận hiệu chuẩn từ số đo thực tế.</label>
  <button disabled={busy||!status.setup_active||!safe||!validCalibration(dry,wet)} onClick={save}>Lưu hiệu chuẩn vào ESP32</button>
  {saved&&<p role="status">ESP32 đã xác nhận lưu. Số đo cập nhật trong vài giây, giữ DISABLED và chưa commissioning.</p>}
- <WateringConfig status={status} safe={safe} busy={busy} request={request} run={run} onStatus={onStatus}/>
  </>}
+ {status&&<WateringConfig status={status} busy={busy} request={request} run={run} onStatus={onStatus}/>}
  <small>Hiệu chuẩn qua USB hoạt động khi MQTT mất kết nối. Chỉ số 0–100% là tương đối theo hai mốc, không phải hàm lượng nước tuyệt đối. Lưu hiệu chuẩn giữ khóa an toàn và ngân sách tưới; không mở van.</small></section>;
 }
