@@ -39,3 +39,30 @@ it('rejects stale ADC capture and clears references after switching USB devices'
  expect((screen.getByRole('button',{name:'Lưu hiệu chuẩn vào ESP32'}) as HTMLButtonElement).disabled).toBe(true);
  expect(screen.queryByRole('status')).toBeNull();
 });
+it('captures the new USB reply rather than the displayed sample and reports sample age',async()=>{
+ const stale={...base,sample_fresh:false,raw_adc:-1,sample_age_ms:12000};
+ const request=async<T,>()=>({...base,raw_adc:2850,sample_age_ms:450} as T);
+ render(<SensorCalibration status={stale} busy={false} request={request} run={fn=>fn()} onStatus={()=>{}}/>);
+ expect(screen.getByText('12s trước')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Lấy mốc khô'}));
+ await waitFor(()=>expect(screen.getByText('Mốc khô:').textContent).toContain('2850'));
+});
+it.each([0,4095])('rejects rail ADC %s even when USB sample is fresh',async(raw_adc)=>{
+ const errors:string[]=[];
+ const request=async<T,>()=>({...base,raw_adc,sample_age_ms:0} as T);
+ render(<SensorCalibration status={base} busy={false} request={request} run={async fn=>{try{await fn();}catch(e){errors.push((e as Error).message);}}} onStatus={()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Lấy mốc khô'}));
+ await waitFor(()=>expect(errors).toHaveLength(1));
+ expect(errors[0]).toContain(`ADC ${raw_adc} ngoài dải`);
+ expect(errors[0]).not.toContain('đã cũ');
+ expect(screen.getByText('Mốc khô:').textContent).toContain('chưa đo');
+});
+it('reports stale sample age without suggesting that USB proves sensor validity',async()=>{
+ const errors:string[]=[];
+ const request=async<T,>()=>({...base,sample_fresh:false,raw_adc:-1,sample_age_ms:12000} as T);
+ render(<SensorCalibration status={base} busy={false} request={request} run={async fn=>{try{await fn();}catch(e){errors.push((e as Error).message);}}} onStatus={()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Lấy mốc ướt'}));
+ await waitFor(()=>expect(errors).toHaveLength(1));
+ expect(errors[0]).toContain('12000 ms');
+ expect(errors[0]).not.toContain('AOUT');
+});

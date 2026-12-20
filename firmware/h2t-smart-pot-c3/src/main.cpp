@@ -97,6 +97,11 @@ void queueJson(JsonDocument& doc){
 void acknowledge(const char* id,const char* status){JsonDocument doc;doc["command_id"]=id;doc["status"]=status;doc["moisture_after"]=moisture;doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;queueJson(doc);}
 // Network work runs separately, so DNS/TLS reconnect cannot block the local safety loop.
 void networkTask(void*){
+ onboarding.sensorSource([](){
+  h2t::SensorSnapshot latest;
+  if(sensorSnapshotQueue)xQueuePeek(sensorSnapshotQueue,&latest,0);
+  return latest;
+ });
  onboarding.begin();
  String ca,host,credential;
  auto loadCloud=[&](){
@@ -120,7 +125,6 @@ void networkTask(void*){
   onboarding.tick();
   if(onboarding.credentialsChanged){onboarding.credentialsChanged=false;mqtt.disconnect();loadCloud();}
   onboarding.mqttConnected.store(mqtt.connected());onboarding.mqttState.store(mqtt.state());
-  h2t::SensorSnapshot snapshot;if(xQueueReceive(sensorSnapshotQueue,&snapshot,0)==pdTRUE)onboarding.sensorSnapshot(snapshot);
   if(displayNetworkQueue&&uint32_t(millis()-displayPublished)>=500){
    displayPublished=millis();h2t::DisplayNetwork net;net.capturedAt=displayPublished;
    net.wifi=WiFi.status()==WL_CONNECTED;net.mqtt=mqtt.connected();net.paired=!deviceId.isEmpty();net.indicator=onboarding.indicatorSnapshot(net.wifi);net.preferences=onboarding.displayPreferencesSnapshot();

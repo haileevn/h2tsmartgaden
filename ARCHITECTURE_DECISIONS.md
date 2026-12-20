@@ -108,3 +108,7 @@ Telemetry mới báo config thực tế và tuổi mẫu; sample invalid có moi
 Web Serial kiểm tra bảng phân vùng tại `0x8000` trước cập nhật để bảo vệ NVS/layout. Một board C3 thực tế trả lời chip/stub/flash size nhưng bước `ESP_READ_FLASH` chờ timeout 100 giây trước khi ghi. Guard hiện dùng `flashMd5sum` của stub trên đúng số byte của image bảng phân vùng và so với checksum image H2T hoặc vùng toàn `0xff`, tránh bulk readback; checksum không hợp lệ hoặc khác thì dừng trước khi ghi. MD5 chỉ dùng để so layout; SHA-256 của toàn gói vẫn được kiểm tra trước bước này.
 
 Checkbox cài mới là xác nhận rõ ràng rằng layout/config cũ có thể bị ghi đè; khi chọn nó, bỏ qua guard và ghi bốn image đúng offset H2T, vẫn không dùng `eraseAll`. Không tự động fallback. UI chỉ hiển thị đang ghi sau guard, báo nguyên nhân và phân biệt lỗi trước ghi với lỗi có thể đã ghi một phần. Chưa xác minh cách này trên board thật.
+
+## ADR — Tuổi mẫu ADC qua USB
+
+Main loop lấy mẫu ADC mỗi giây và ghi vào queue một phần tử bằng `xQueueOverwrite`. Dispatcher status/calibration lấy snapshot mới nhất bằng callback `xQueuePeek` không chờ ngay khi xử lý yêu cầu; không tiêu thụ queue và không giữ cache cập nhật sau USB tick. Nhờ đó một lần MQTT/TLS chậm không khiến USB trả snapshot cũ trong khi ADC vẫn chạy. ADC vẫn chỉ thuộc main loop, task mạng chỉ nhận POD. Giữ giới hạn 3 giây, reject ADC ngoài 1–4094; lấy mốc raw không yêu cầu đã hiệu chuẩn. Status trả `sample_age_ms`; web phân biệt stale với ngoài dải.

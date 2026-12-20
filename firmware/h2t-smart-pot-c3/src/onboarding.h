@@ -31,7 +31,7 @@ class Onboarding {
  h2t::WifiTrial wifiTrial;
  String wifiPhase="IDLE",wifiMessage,pendingWifiRaw,candidateSsid;
  bool startWifiPending=false;
- h2t::SensorSnapshot sensor;
+ h2t::SensorSnapshot (*readSensor)()=nullptr;
  String mqttHost;
  int mqttPort=8883;
  void loadStudio(){JsonDocument config;if(!deserializeJson(config,store.getString("studio"))&&validStudio(config)){displayPrefs=displayPreferences(config);telemetrySeconds.store(config["telemetry_seconds"].as<int>());}}
@@ -60,6 +60,10 @@ class Onboarding {
   dispatch(method,req,res,false);reply(res);
  }
  void dispatch(const String& method,JsonDocument& req,JsonDocument& res,bool usb){
+  // Read the current mailbox at dispatch time, including after slow TLS/MQTT
+  // work. Never answer USB from a cache updated only after onboarding.tick().
+  h2t::SensorSnapshot sensor;
+  if((method=="status"||method=="calibrate_sensor")&&readSensor) sensor=readSensor();
   if(method=="status"){
    res["hardware_id"]=hardwareId;res["server_url"]="https://sg.h2t.dev";
    res["wifi"]=WiFi.status()==WL_CONNECTED?"Đã kết nối":"Chưa kết nối";
@@ -72,8 +76,10 @@ class Onboarding {
    auto indicator=indicatorSnapshot(WiFi.status()==WL_CONNECTED);
    res["oled_connected"]=oledAddress.load()!=0;res["oled_address"]=oledAddress.load();res["oled_sda"]=H2T_OLED_SDA;res["oled_scl"]=H2T_OLED_SCL;res["led_pin"]=H2T_STATUS_LED_PIN;res["led_pattern"]=h2t::connectionLabel(indicator);
    res["wifi_change"]=wifiPhase;res["wifi_message"]=wifiMessage;res["studio_supported"]=true;
-   bool fresh=sensor.raw>=0&&uint32_t(millis()-sensor.sampledAt)<=3000;
+   const uint32_t now=millis();
+   bool fresh=sensor.fresh(now);
    res["sensor_supported"]=true;res["raw_adc"]=fresh?sensor.raw:-1;res["sample_fresh"]=fresh;
+   if(sensor.raw>=0)res["sample_age_ms"]=sensor.ageMs(now);
    res["calibrated"]=sensor.calibrated;res["commissioned"]=sensor.commissioned;
    res["mode"]=sensor.mode;res["emergency_locked"]=sensor.locked;
    if(sensor.calibrated){res["dry_adc"]=sensor.dry;res["wet_adc"]=sensor.wet;}
@@ -91,7 +97,7 @@ class Onboarding {
    if(!usb||digitalRead(H2T_SETUP_PIN)!=LOW){res["error"]="Kết nối USB và giữ nút Setup khi lưu hiệu chuẩn";return;}
    h2t::SoilCalibration values{req["dry_adc"]|-1,req["wet_adc"]|-1};
    if(!values.valid()||!req["dry_adc"].is<int>()||!req["wet_adc"].is<int>()) {res["error"]="Hai mốc ADC phải nằm trong 1–4094 và cách nhau ít nhất 100";return;}
-   if(sensor.raw<=0||sensor.raw>=4095||uint32_t(millis()-sensor.sampledAt)>3000){res["error"]="Chưa có mẫu ADC hợp lệ mới; kiểm tra nguồn, GND và AOUT";return;}
+   if(!sensor.captureValid(millis())){res["error"]="Chưa có mẫu ADC hợp lệ mới; kiểm tra nguồn, GND và AOUT";return;}
    JsonDocument document;document["schema_version"]=1;document["dry_adc"]=values.dry;document["wet_adc"]=values.wet;document["mode"]="DISABLED";document["commissioned"]=false;document["offline_auto_enabled"]=false;
    String raw;serializeJson(document,raw);Preferences calibration;calibration.begin("h2t",false);
    bool ok=calibration.putString("calibration",raw)>0;calibration.end();
@@ -227,7 +233,7 @@ public:
  std::atomic<uint8_t> oledAddress{0};
  std::atomic<bool> calibrationChanged{false};
  std::atomic<int> mqttState{-1};
- void sensorSnapshot(const h2t::SensorSnapshot& value){sensor=value;}
+ void sensorSource(h2t::SensorSnapshot (*source)()){readSensor=source;}
  void mqttEndpoint(const String& host,int port){mqttHost=host;mqttPort=port;}
  bool credentialsChanged=false;
  void requestSetup(){requested.store(true);}

@@ -24,5 +24,8 @@ struct SensorSnapshot {
   float moisture = 0;
   bool calibrated = false, commissioned = false, valid = false, locked = false;
   char mode[16] = "DISABLED";
+  uint32_t ageMs(uint32_t now) const { return uint32_t(now - sampledAt); }
+  bool fresh(uint32_t now) const { return raw >= 0 && ageMs(now) <= 3000; }
+  bool captureValid(uint32_t now) const { return fresh(now) && raw > 0 && raw < 4095; }
 };
 }

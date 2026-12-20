@@ -3,7 +3,7 @@ export type DeviceStatus = {
   oled_connected?:boolean;oled_address?:number;oled_sda?:number;oled_scl?:number;led_pin?:number;led_pattern?:string;
   studio_supported?:boolean;studio_config?:import('./studio-config').StudioConfig;
   wifi_change?:'IDLE'|'CONNECTING'|'CONNECTED'|'FAILED';wifi_message?:string;
-  sensor_supported?:boolean;raw_adc?:number;sample_fresh?:boolean;moisture_percent?:number|null;
+  sensor_supported?:boolean;raw_adc?:number;sample_fresh?:boolean;sample_age_ms?:number;moisture_percent?:number|null;
   calibrated?:boolean;commissioned?:boolean;dry_adc?:number;wet_adc?:number;mode?:string;emergency_locked?:boolean;
   clock_synced?:boolean;mqtt_state?:number;mqtt_host?:string;mqtt_port?:number;mqtt_diagnostic?:string;
   hardware_id: string; server_url: string; wifi: string; ssid: string; cloud: string;

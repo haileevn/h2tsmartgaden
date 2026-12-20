@@ -13,7 +13,8 @@ export default function SensorCalibration({status,busy,request,run,onStatus}:Pro
   const s=await request<DeviceStatus>('status');onStatus(s);
   if(s.hardware_id!==status?.hardware_id)throw Error('Thiết bị đã thay đổi. Kết nối lại USB.');
   if(!s.setup_active)throw Error('Giữ nút Setup 3 giây để mở cửa sổ cấu hình trước khi đo.');
-  if(!s.sample_fresh||!Number.isInteger(s.raw_adc)||s.raw_adc!<=0||s.raw_adc!>=4095)throw Error('ADC chưa hợp lệ hoặc đã cũ. Kiểm tra VCC 3V3, GND và AOUT.');
+  if(!s.sample_fresh)throw Error(s.sample_age_ms!==undefined?`Mẫu ADC đã cũ (${s.sample_age_ms} ms). Chờ cập nhật trạng thái rồi lấy mốc lại.`:'ADC chưa hợp lệ hoặc đã cũ. Chờ cập nhật trạng thái rồi lấy mốc lại.');
+  if(!Number.isInteger(s.raw_adc)||s.raw_adc!<=0||s.raw_adc!>=4095)throw Error(`ADC ${s.raw_adc??'không xác định'} ngoài dải 1–4094. Kiểm tra VCC 3V3, GND và AOUT.`);
   if(kind==='dry')setDry(s.raw_adc!);else setWet(s.raw_adc!);setSaved(false);
  });}
  async function save(){await run(async()=>{
@@ -28,7 +29,7 @@ export default function SensorCalibration({status,busy,request,run,onStatus}:Pro
  <p>Capacitive Soil Moisture v2: VCC → 3V3, GND → GND, AOUT → GPIO{status?.soil_pin??' theo board'}. Kiểm tra nhãn linh kiện trước khi cấp nguồn.</p>
  <p>Thiết bị: <strong>{status?.hardware_id?'Mã '+status.hardware_id:'Chưa kết nối USB'}</strong></p>
  {!status?.sensor_supported?<p>Nạp firmware mới có hiệu chuẩn cảm biến, rồi kết nối USB tại đây.</p>:<>
- <div className="sensor-reading" aria-live="polite"><div><span>ADC thô</span><strong>{status.sample_fresh&&status.raw_adc!==undefined&&status.raw_adc>=0?status.raw_adc:'—'}</strong></div><div><span>Độ ẩm tương đối</span><strong>{status.sample_fresh&&status.moisture_percent!=null?`${Math.round(status.moisture_percent)}%`:'Chưa có số đo hợp lệ'}</strong></div></div>
+ <div className="sensor-reading" aria-live="polite"><div><span>ADC thô</span><strong>{status.sample_fresh&&status.raw_adc!==undefined&&status.raw_adc>=0?status.raw_adc:'—'}</strong></div><div><span>Độ ẩm tương đối</span><strong>{status.sample_fresh&&status.moisture_percent!=null?`${Math.round(status.moisture_percent)}%`:'Chưa có số đo hợp lệ'}</strong></div><div><span>Mẫu đo</span><strong>{status.sample_age_ms!==undefined?`${Math.round(status.sample_age_ms/100)/10}s trước`:'chưa báo'}</strong></div></div>
  <p>{status.calibrated?'Đã hiệu chuẩn': 'Chưa hiệu chuẩn'} · {status.commissioned?'Đã commissioning':'Chưa commissioning'} · Chế độ {status.mode||'chưa báo'}</p>
  {status.raw_adc===0||status.raw_adc===4095?<p role="alert">ADC ở giới hạn đo. Kiểm tra nguồn 3V3, GND và chân AOUT; không lưu mốc này.</p>:null}
  <ol><li>Ngắt nguồn van. Giữ Setup 3 giây để mở cấu hình.</li><li>Để phần đầu dò trong môi trường khô tham chiếu, chờ ADC ổn định rồi lấy mốc khô.</li><li>Đặt phần đầu dò trong đất ướt tham chiếu, chờ ADC ổn định rồi lấy mốc ướt. Giữ phần mạch điện và đầu nối khô.</li><li>Giữ nút Setup trong lúc nhấn Lưu hiệu chuẩn.</li></ol>

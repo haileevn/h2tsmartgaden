@@ -15,5 +15,17 @@ int main(){
  assert(!h2t::SoilCalibration({1000,1000}).valid());
  assert(std::isnan(normal.percent(0))&&std::isnan(normal.percent(4095)));
  assert(!normal.rawValid(-1)&&!normal.rawValid(4095)&&normal.rawValid(2100));
+ h2t::SensorSnapshot sample;
+ assert(!sample.fresh(0)&&!sample.captureValid(0));
+ sample.raw=3000;sample.sampledAt=1000;
+ // Raw references must work before moisture calibration/commissioning.
+ assert(!sample.valid&&!sample.calibrated&&!sample.commissioned);
+ assert(sample.captureValid(4000));
+ assert(!sample.fresh(4001)&&!sample.captureValid(4001));
+ sample.raw=0;assert(sample.fresh(1000)&&!sample.captureValid(1000));
+ sample.raw=4095;assert(!sample.captureValid(1000));
+ sample.raw=1200;sample.sampledAt=UINT32_MAX-500;
+ assert(sample.ageMs(499)==1000&&sample.captureValid(499));
+ assert(!sample.captureValid(3000));
  std::puts("Soil sensor calibration/range/inverted/clamping guards passed");
 }
