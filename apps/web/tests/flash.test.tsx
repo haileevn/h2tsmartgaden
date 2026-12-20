@@ -254,7 +254,8 @@ describe("Trang nạp USB", () => {
     await select();
     confirm();
     fireEvent.click(screen.getByRole("button", { name: /Nạp H2T Firmware/ }));
-    await screen.findByText(/Checksum SHA-256/);
+    const checksumMessages = await screen.findAllByText(/Checksum SHA-256/);
+    expect(checksumMessages.length).toBeGreaterThan(0);
     expect(deviceMock.write).not.toHaveBeenCalled();
   });
   it("lỗi ghi không báo thành công và đóng cổng", async () => {

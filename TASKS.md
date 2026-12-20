@@ -21,7 +21,7 @@
 | P8-02 | 8 | Full bot commands, notifications retry/delivery | P1 | PLANNED | P8-01 | Provider integration tests |
 | P9-01 | 9 | ESP32 build, safety, TLS, NVS/journal | P0 | BUILD_VERIFIED | P5-01 | PlatformIO, không flash |
 | P9-02 | 9 | Portal, calibration/config synchronization, offline HIL | P0 | IMPLEMENTED portal; calibration/HIL còn backlog | P9-01 | Power-cut/reconnect tests trên board |
-| P9-03 | 9 | Trang Web Serial /flash chọn cổng và nạp gói firmware thật | P0 | TEST_VERIFIED bằng mô phỏng | P9-01 | Build, checksum/layout guards, frontend tests và browser E2E; chưa hardware flash |
+| P9-03 | 9 | Trang Web Serial /flash chọn cổng và nạp gói firmware thật | P0 | TEST_VERIFIED bằng mô phỏng | P9-01 | Build, SHA-256 package + flashMd5sum layout guard, frontend tests và browser E2E; chưa hardware flash |
 | P9-04 | 9 | Phân quyền flash theo tài khoản do platform admin quản lý | P0 | TEST_VERIFIED | P9-03 | Trang + manifest/binary mặc định deny, grant/revoke và audit, backend/E2E |
 | P10-01 | 10 | Signed OTA, fleet management | P1 | PLANNED | P9-02 | Signature/recovery/rollback |
 | P11-01 | 11 | Domain/security/E2E/MQTT/PostgreSQL tests | P0 | TEST_VERIFIED | P2-01 | Kết quả docs/verification |

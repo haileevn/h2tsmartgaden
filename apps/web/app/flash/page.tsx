@@ -237,9 +237,11 @@ export default function FlashPage() {
     active.current = true;
     finished.current = false;
     setProgress(0);
+    setCurrentFile("");
     setError("");
     setStage("checking");
     append("Đang tải và kiểm tra SHA-256 của toàn bộ gói trước khi ghi…");
+    let flashStarted = false;
     try {
       const images = await verifiedImages(manifest, (name) => {
         setCurrentFile(name);
@@ -247,9 +249,9 @@ export default function FlashPage() {
       });
       if (!mounted.current) return;
       await checkFlashAccess(manifest.release_id, boardId);
-      setStage("writing");
+      setCurrentFile("");
       append(
-        "Đã kiểm tra SHA-256. Đang kiểm tra bảng phân vùng trước khi ghi.",
+        replaceLayout ? "Đã kiểm tra SHA-256. Đã chọn thay layout có xác nhận." : "Đã kiểm tra SHA-256. Đang kiểm tra checksum bảng phân vùng 0x8000 trước khi ghi.",
       );
       await writeFirmware(
         connected,
@@ -262,6 +264,13 @@ export default function FlashPage() {
           }
         },
         replaceLayout,
+        (phase) => {
+          if (phase === "write") {
+            flashStarted = true;
+            setStage("writing");
+            append("Kiểm tra layout hoàn tất. Bắt đầu ghi flash qua USB.");
+          }
+        },
       );
       finished.current = true;
       setStage("done");
@@ -271,7 +280,8 @@ export default function FlashPage() {
     } catch (e) {
       setError(serialError(e));
       setStage("error");
-      append("Đã dừng do lỗi. Chưa xác nhận nạp thành công.");
+      append(`Lỗi: ${serialError(e)}`);
+      append(flashStarted ? "Đã dừng trong lúc ghi/xác minh. Chưa xác nhận nạp thành công; có thể đã ghi một phần." : "Đã dừng ở bước kiểm tra trước khi ghi. Chưa gửi lệnh ghi flash.");
       await release();
       setSafe(false);
       setConfirmed(false);

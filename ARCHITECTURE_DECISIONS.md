@@ -103,6 +103,8 @@ USB wizard đo mốc ADC trực tiếp, không đặt mốc mặc định từ m
 
 Telemetry mới báo config thực tế và tuổi mẫu; sample invalid có moisture=null. Worker/API vẫn dùng timestamp/sequence/dedup để phân biệt lịch sử với trạng thái mới; báo online dựa telemetry mới ngay cả khi cảm biến chưa hiệu chuẩn. Mode/calibration được cập nhật từ reported telemetry; false từ firmware không được xóa platform emergency lock. Network ưu tiên publish sự kiện mới bên cạnh retry journal, không biến lịch sử offline thành bằng chứng mới. Chẩn đoán local không đưa MQTT password/CA/private credentials ra UI.
 
-## ADR — Flash layout read timeout và cài mới có xác nhận
+## ADR — Flash layout checksum và cài mới có xác nhận
 
-Web Serial đọc 3072 byte từ bảng phân vùng tại `0x8000` trước cập nhật để bảo vệ NVS/layout. Một board C3 thực tế trả lời chip/stub/flash size nhưng không trả lời `ESP_READ_FLASH`, chờ timeout 100 giây trước khi ghi. Checkbox cài mới đã là xác nhận rõ ràng rằng layout/config cũ có thể bị ghi đè; khi chọn nó, bỏ qua readback và ghi bốn image đúng offset H2T, vẫn không dùng `eraseAll`. Cập nhật thường không đổi: vẫn phải đọc và so layout, dừng nếu khác. Không tự động fallback vì như vậy có thể phá dữ liệu cấu hình.
+Web Serial kiểm tra bảng phân vùng tại `0x8000` trước cập nhật để bảo vệ NVS/layout. Một board C3 thực tế trả lời chip/stub/flash size nhưng bước `ESP_READ_FLASH` chờ timeout 100 giây trước khi ghi. Guard hiện dùng `flashMd5sum` của stub trên đúng số byte của image bảng phân vùng và so với checksum image H2T hoặc vùng toàn `0xff`, tránh bulk readback; checksum không hợp lệ hoặc khác thì dừng trước khi ghi. MD5 chỉ dùng để so layout; SHA-256 của toàn gói vẫn được kiểm tra trước bước này.
+
+Checkbox cài mới là xác nhận rõ ràng rằng layout/config cũ có thể bị ghi đè; khi chọn nó, bỏ qua guard và ghi bốn image đúng offset H2T, vẫn không dùng `eraseAll`. Không tự động fallback. UI chỉ hiển thị đang ghi sau guard, báo nguyên nhân và phân biệt lỗi trước ghi với lỗi có thể đã ghi một phần. Chưa xác minh cách này trên board thật.

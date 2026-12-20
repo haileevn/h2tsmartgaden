@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FlashOptions } from "esptool-js";
+import { md5 } from "@noble/hashes/legacy.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import {
   connectDevice,
   writeFirmware,
@@ -15,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     runStub: vi.fn(),
     detectFlashSize: vi.fn(),
     readFlash: vi.fn(),
+    flashMd5sum: vi.fn(),
     writeFlash: vi.fn(),
   },
   transport: { disconnect: vi.fn() },
@@ -62,6 +65,7 @@ beforeEach(() => {
   mocks.loader.readFlash.mockResolvedValue(
     new Uint8Array([255, 255, 255, 255]),
   );
+  mocks.loader.flashMd5sum.mockResolvedValue(bytesToHex(md5(new Uint8Array([255,255,255,255]))));
   mocks.transport.disconnect.mockResolvedValue(undefined);
   mocks.loader.writeFlash.mockResolvedValue(undefined);
 });
@@ -118,7 +122,7 @@ describe("Kiểm tra thiết bị trước khi ghi", () => {
 
 describe("Ghi và xác minh", () => {
   it("dừng trước khi ghi nếu bảng phân vùng đang dùng khác", async () => {
-    mocks.loader.readFlash.mockResolvedValue(new Uint8Array([0, 1, 2, 3]));
+    mocks.loader.flashMd5sum.mockResolvedValue(bytesToHex(md5(new Uint8Array([0,1,2,3]))));
     await expect(
       writeFirmware(device, manifest, images, () => {}),
     ).rejects.toThrow("Bảng phân vùng");
@@ -132,6 +136,8 @@ describe("Ghi và xác minh", () => {
     expect(options.eraseAll).toBe(false);
     expect(options.flashMode).toBe("keep");
     expect(options.flashSize).toBe("keep");
+    expect(mocks.loader.flashMd5sum).toHaveBeenCalledWith(0x8000,images[1].data.length);
+    expect(mocks.loader.readFlash).not.toHaveBeenCalled();
     expect(options.calculateMD5Hash?.(new Uint8Array([97, 98, 99]))).toBe(
       "900150983cd24fb0d6963f7d28e17f72",
     );
@@ -154,8 +160,24 @@ describe("Ghi và xác minh", () => {
     mocks.loader.readFlash.mockResolvedValue(new Uint8Array([0, 1, 2, 3]));
     await writeFirmware(device, manifest, images, () => {}, true);
     expect(mocks.loader.readFlash).not.toHaveBeenCalled();
+    expect(mocks.loader.flashMd5sum).not.toHaveBeenCalled();
     expect(mocks.loader.writeFlash).toHaveBeenCalledTimes(1);
     expect(mocks.loader.writeFlash.mock.calls[0][0].eraseAll).toBe(false);
+  });
+  it("layout khớp được cập nhật, không cần đọc bulk hoặc xác nhận cài mới",async()=>{
+    mocks.loader.flashMd5sum.mockResolvedValue(bytesToHex(md5(images[1].data)).toUpperCase());
+    const phase=vi.fn();
+    await writeFirmware(device,manifest,images,()=>{},false,phase);
+    expect(phase.mock.calls).toEqual([["layout"],["write"]]);
+    expect(mocks.loader.readFlash).not.toHaveBeenCalled();
+  });
+  it.each(["timeout","invalid checksum"])("%s ở kiểm tra layout không được bắt đầu ghi",async(reason)=>{
+    if(reason==="timeout")mocks.loader.flashMd5sum.mockRejectedValueOnce(Error("Timeout waiting for checksum"));
+    else mocks.loader.flashMd5sum.mockResolvedValue("bad");
+    const phase=vi.fn();
+    await expect(writeFirmware(device,manifest,images,()=>{},false,phase)).rejects.toThrow();
+    expect(phase.mock.calls).toEqual([["layout"]]);
+    expect(mocks.loader.writeFlash).not.toHaveBeenCalled();
   });
 });
 

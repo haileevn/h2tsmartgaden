@@ -79,27 +79,29 @@ export async function writeFirmware(
   images: FlashImage[],
   progress: (percent: number, file: string) => void,
   replaceLayout = false,
+  phase: (value: "layout" | "write") => void = () => {},
 ): Promise<void> {
   if(device.chip!==manifest.chip||device.loader.chip.IMAGE_CHIP_ID!==manifest.chip_id||device.flashSize!==`${manifest.flash_bytes/1048576}MB`)throw Error("Thiết bị không khớp gói firmware đang chọn. Kết nối lại đúng board trước khi ghi.");
   const table = images.find((f) => f.address === 0x8000);
   if (!table) throw Error("Thiếu bảng phân vùng trong gói nạp.");
+  phase("layout");
   if (!replaceLayout) {
-    // Normal updates read the existing layout before touching flash. Some
-    // native USB boards/old stubs do not answer ESP_READ_FLASH even though
-    // writeFlash works; the explicit fresh-install checkbox is the reviewed
-    // escape hatch for that case and intentionally skips this read.
-    const existing = await device.loader.readFlash(0x8000, table.data.length);
-    if (
-      existing.length !== table.data.length ||
-      (!existing.every((b) => b === 0xff) &&
-        !existing.every((b, i) => b === table.data[i]))
-    )
+    // Compare exactly the same partition bytes without ESP_READ_FLASH's bulk
+    // receive/ACK protocol, which timed out on a user's native-USB C3.
+    // MD5 here is an integrity/layout comparison, not package authorization.
+    const existing = await device.loader.flashMd5sum(0x8000, table.data.length);
+    if (typeof existing !== "string" || !/^[a-f0-9]{32}$/i.test(existing))
+      throw Error("Không nhận được checksum bảng phân vùng hợp lệ. Chưa ghi flash; kết nối lại USB.");
+    const expected = bytesToHex(md5(table.data));
+    const blank = bytesToHex(md5(new Uint8Array(table.data.length).fill(0xff)));
+    if (existing.toLowerCase() !== expected && existing.toLowerCase() !== blank)
       throw Error(
         "Bảng phân vùng hiện tại khác profile H2T. Đã dừng trước khi ghi để bảo vệ cấu hình. Nếu muốn cài mới, hãy chọn xác nhận thay bảng phân vùng trên trang rồi kết nối lại.",
       );
   }
   const total = images.reduce((sum, file) => sum + file.data.length, 0);
   const amounts = images.map(() => 0);
+  phase("write");
   await device.loader.writeFlash({
     fileArray: images,
     flashSize: "keep",
