@@ -15,6 +15,7 @@ jobs:
       - run: g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/native-tests/oled-stubs firmware/native-tests/oled.cpp -o /tmp/h2t-oled && /tmp/h2t-oled
       - run: g++ -std=c++17 -Wall -Wextra -Werror firmware/native-tests/wifi.cpp -o /tmp/h2t-wifi && /tmp/h2t-wifi
       - run: g++ -std=c++17 -Wall -Wextra -Werror firmware/native-tests/button.cpp -o /tmp/h2t-button && /tmp/h2t-button
+      - run: g++ -std=c++17 -Wall -Wextra -Werror firmware/native-tests/sensor.cpp -o /tmp/h2t-sensor && /tmp/h2t-sensor
   web:
     runs-on: ubuntu-latest
     defaults:

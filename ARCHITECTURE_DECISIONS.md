@@ -96,3 +96,9 @@ Network task xuất SetupConnectionPhase dạng atomic, không chia sẻ String 
 ## ADR — Bảng đấu nối đứng trước sơ đồ (2026-12-20)
 
 Bảng nối chân trên /flash nằm trước SVG, dùng cùng BoardProfile lấy từ API/catalog, có header hàng/cột cho công cụ hỗ trợ đọc. Mobile cuộn ngang trong bảng riêng để giữ đủ nội dung ba cột và không làm tràn trang. Driver LED có dòng GND/Source riêng; nguồn ESP32 qua USB được ghi tách khỏi nguồn tải. Giữ tham chiếu LED 12V trong dải 12–24V đã xác nhận, không suy đoán terminal hay rating driver. Browser kiểm tra trên API source hiện tại và database SQLite tạm do container local còn catalog cũ; lượt này không thay nghiệm thu PostgreSQL/RLS hoặc phần cứng.
+
+## ADR — Hiệu chuẩn đo lường qua USB và reported telemetry (2026-12-20)
+
+USB wizard đo mốc ADC trực tiếp, không đặt mốc mặc định từ model cảm biến. RPC `calibrate_sensor` chỉ chạy khi cửa sổ Setup mở, đang giữ nút và mẫu mới hợp lệ; không có route ghi hiệu chuẩn qua AP. NVS lưu một JSON document phiên bản 1 chứa mốc và trạng thái measurement-only: DISABLED, commissioned=false, offline_auto=false. Main loop tải lại config sau atomic notification; ADC/Engine chỉ được main loop truy cập, network nhận POD snapshot qua queue không chờ. Emergency lock, budget, cloud identity và Wi-Fi không bị thay đổi. Lưu hiệu chuẩn không phải nghiệm thu van hay phần cứng.
+
+Telemetry mới báo config thực tế và tuổi mẫu; sample invalid có moisture=null. Worker/API vẫn dùng timestamp/sequence/dedup để phân biệt lịch sử với trạng thái mới; báo online dựa telemetry mới ngay cả khi cảm biến chưa hiệu chuẩn. Mode/calibration được cập nhật từ reported telemetry; false từ firmware không được xóa platform emergency lock. Network ưu tiên publish sự kiện mới bên cạnh retry journal, không biến lịch sử offline thành bằng chứng mới. Chẩn đoán local không đưa MQTT password/CA/private credentials ra UI.

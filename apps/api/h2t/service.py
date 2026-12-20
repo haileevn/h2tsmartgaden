@@ -56,8 +56,10 @@ def ingest(db, device_id, payload):
             payload=payload,
         )
     )
-    moisture = float(payload["moisture_percent"])
-    if not 0 <= moisture <= 100:
+    moisture = payload.get("moisture_percent")
+    if moisture is not None:
+        moisture = float(moisture)
+    if moisture is not None and not 0 <= moisture <= 100:
         raise ValueError("Invalid moisture")
     # Historical/offline batches are stored but never used as live approval evidence.
     timestamp = float(payload["timestamp"])
@@ -71,8 +73,20 @@ def ingest(db, device_id, payload):
     if boot == device.boot_id and seq <= device.sequence:
         return
     device.boot_id, device.sequence = boot, seq
-    device.moisture, device.last_seen = moisture, time.time()
+    device.last_seen = time.time()
     device.sensor_quality = payload.get("sensor_quality", "UNKNOWN")
+    if payload.get("sample_age_ms", 0) > 15000:
+        device.sensor_quality = "STALE"
+    if moisture is None and device.sensor_quality == "VALID":
+        device.sensor_quality = "INVALID"
+    device.moisture = moisture if device.sensor_quality == "VALID" else None
+    # These are reported facts, not a cloud-side instruction to enable a valve.
+    for field in ("mode", "calibrated", "commissioned"):
+        if payload.get(field) is not None:
+            setattr(device, field, payload[field])
+    # A device cannot clear a platform emergency lock by reporting false.
+    if payload.get("emergency_locked") is True:
+        device.locked = True
     device.valve_commanded_state = bool(payload.get("valve_commanded_state", False))
     if device.sensor_quality != "VALID":
         return
@@ -86,9 +100,13 @@ def ingest(db, device_id, payload):
     for approval in pending:
         if approval.expires < time.time() and approval.status in ("PENDING", "SNOOZED"):
             approval.status = "EXPIRED"
-        elif moisture >= 30 and approval.status in ("PENDING", "SNOOZED"):
+        elif (
+            moisture is not None
+            and moisture >= 30
+            and approval.status in ("PENDING", "SNOOZED")
+        ):
             approval.status = "CANCELLED"
-    if moisture >= 60:
+    if moisture is not None and moisture >= 60:
         for task in db.scalars(
             select(Task).where(
                 Task.tenant_id == device.tenant_id,
@@ -112,7 +130,14 @@ def ingest(db, device_id, payload):
             task.status = "RESOLVED"
             if evidence:
                 evidence.status = "VERIFIED"
-    if moisture < 30 and device.mode == "SEMI_AUTO" and not device.locked:
+    if (
+        moisture is not None
+        and moisture < 30
+        and device.mode == "SEMI_AUTO"
+        and not device.locked
+        and device.calibrated
+        and device.commissioned
+    ):
         if not any(a.status in ACTIVE for a in pending):
             db.add(
                 Notification(

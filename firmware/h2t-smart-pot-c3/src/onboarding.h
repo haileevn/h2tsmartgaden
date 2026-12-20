@@ -15,6 +15,7 @@
 #include "../../shared/wifi_change.h"
 #include "../../shared/irrigation_engine.h"
 #include "../../shared/connection_indicator.h"
+#include "../../shared/soil_sensor.h"
 
 // Owned by the network task. Only atomic flags are shared with the safety loop.
 class Onboarding {
@@ -30,6 +31,9 @@ class Onboarding {
  h2t::WifiTrial wifiTrial;
  String wifiPhase="IDLE",wifiMessage,pendingWifiRaw,candidateSsid;
  bool startWifiPending=false;
+ h2t::SensorSnapshot sensor;
+ String mqttHost;
+ int mqttPort=8883;
  void loadStudio(){JsonDocument config;if(!deserializeJson(config,store.getString("studio"))&&validStudio(config)){displayPrefs=displayPreferences(config);telemetrySeconds.store(config["telemetry_seconds"].as<int>());}}
 
  bool local(){return web.client().localIP()==WiFi.softAPIP();}
@@ -68,12 +72,32 @@ class Onboarding {
    auto indicator=indicatorSnapshot(WiFi.status()==WL_CONNECTED);
    res["oled_connected"]=oledAddress.load()!=0;res["oled_address"]=oledAddress.load();res["oled_sda"]=H2T_OLED_SDA;res["oled_scl"]=H2T_OLED_SCL;res["led_pin"]=H2T_STATUS_LED_PIN;res["led_pattern"]=h2t::connectionLabel(indicator);
    res["wifi_change"]=wifiPhase;res["wifi_message"]=wifiMessage;res["studio_supported"]=true;
+   bool fresh=sensor.raw>=0&&uint32_t(millis()-sensor.sampledAt)<=3000;
+   res["sensor_supported"]=true;res["raw_adc"]=fresh?sensor.raw:-1;res["sample_fresh"]=fresh;
+   res["calibrated"]=sensor.calibrated;res["commissioned"]=sensor.commissioned;
+   res["mode"]=sensor.mode;res["emergency_locked"]=sensor.locked;
+   if(sensor.calibrated){res["dry_adc"]=sensor.dry;res["wet_adc"]=sensor.wet;}
+   if(fresh&&sensor.valid)res["moisture_percent"]=sensor.moisture;else res["moisture_percent"]=nullptr;
+   res["clock_synced"]=time(nullptr)>1700000000;res["mqtt_state"]=mqttState.load();
+   res["mqtt_host"]=mqttHost;res["mqtt_port"]=mqttPort;
+   res["mqtt_diagnostic"]=mqttConnected.load()?"MQTT đã kết nối":WiFi.status()!=WL_CONNECTED?"Chưa có Wi-Fi":time(nullptr)<=1700000000?"Chờ đồng bộ giờ NTP trước TLS":mqttState.load()==4||mqttState.load()==5?"Broker từ chối tài khoản; kiểm tra mqtt-auth-sync":"Chưa kết nối MQTT; kiểm tra TCP 8883, DNS, TLS và broker";
    JsonDocument studio;if(!deserializeJson(studio,store.getString("studio"))&&validStudio(studio)){res["label"]=studio["label"];if(usb)res["studio_config"]=studio;}
    if(usb&&active.load()){res["setup_ssid"]="H2T-Setup-"+hardwareId.substring(hardwareId.length()-6);res["setup_password"]=setupPassword;}
    return;
   }
   if(!active.load()){res["error"]="Giữ nút cài đặt GPIO"+String(H2T_SETUP_PIN)+" trong 3 giây để mở cửa sổ cài đặt";return;}
   if(method=="factory_identity"&&usb){res["hardware_id"]=hardwareId;res["factory_secret"]=factorySecret;return;}
+  if(method=="calibrate_sensor"){
+   if(!usb||digitalRead(H2T_SETUP_PIN)!=LOW){res["error"]="Kết nối USB và giữ nút Setup khi lưu hiệu chuẩn";return;}
+   h2t::SoilCalibration values{req["dry_adc"]|-1,req["wet_adc"]|-1};
+   if(!values.valid()||!req["dry_adc"].is<int>()||!req["wet_adc"].is<int>()) {res["error"]="Hai mốc ADC phải nằm trong 1–4094 và cách nhau ít nhất 100";return;}
+   if(sensor.raw<=0||sensor.raw>=4095||uint32_t(millis()-sensor.sampledAt)>3000){res["error"]="Chưa có mẫu ADC hợp lệ mới; kiểm tra nguồn, GND và AOUT";return;}
+   JsonDocument document;document["schema_version"]=1;document["dry_adc"]=values.dry;document["wet_adc"]=values.wet;document["mode"]="DISABLED";document["commissioned"]=false;document["offline_auto_enabled"]=false;
+   String raw;serializeJson(document,raw);Preferences calibration;calibration.begin("h2t",false);
+   bool ok=calibration.putString("calibration",raw)>0;calibration.end();
+   if(!ok){res["error"]="Không lưu được hiệu chuẩn";return;}
+   calibrationChanged.store(true);publishNow.store(true);res["saved"]=true;res["reboot_required"]=false;res["mode"]="DISABLED";res["commissioned"]=false;return;
+  }
   if(method=="commission"&&usb){
    if(digitalRead(H2T_SETUP_PIN)!=LOW){res["error"]="Giữ nút vật lý GPIO"+String(H2T_SETUP_PIN)+" khi commissioning";return;}
    int dry=req["dry_adc"]|-1,wet=req["wet_adc"]|-1;
@@ -88,6 +112,8 @@ class Onboarding {
     time_t clock=time(nullptr);ok=ok&&calibration.putUInt("budget",clock>1700000000?0:h2t::Config{}.dailyBudgetMs)>0;
     if(clock>1700000000)ok=ok&&calibration.putUInt("budget_day",uint32_t(clock/86400))>0;
    }
+   JsonDocument document;document["schema_version"]=1;document["dry_adc"]=dry;document["wet_adc"]=wet;document["mode"]=mode;document["commissioned"]=true;document["offline_auto_enabled"]=req["offline_auto_enabled"].as<bool>();
+   String raw;serializeJson(document,raw);ok=ok&&calibration.putString("calibration",raw)>0;
    ok=ok&&calibration.putBool("commissioned",true)>0;calibration.end();
    if(ok){res["saved"]=true;res["reboot_required"]=true;}else res["error"]="Không lưu được commissioning";
    return;
@@ -199,6 +225,10 @@ public:
  std::atomic<bool> active{false},mqttConnected{false},journalReady{false},publishNow{false};
  std::atomic<uint32_t> telemetrySeconds{60};
  std::atomic<uint8_t> oledAddress{0};
+ std::atomic<bool> calibrationChanged{false};
+ std::atomic<int> mqttState{-1};
+ void sensorSnapshot(const h2t::SensorSnapshot& value){sensor=value;}
+ void mqttEndpoint(const String& host,int port){mqttHost=host;mqttPort=port;}
  bool credentialsChanged=false;
  void requestSetup(){requested.store(true);}
  bool setupActive() const {return active.load()||requested.load();}

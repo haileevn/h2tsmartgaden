@@ -25,6 +25,10 @@ int main() {
   frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
   assert(std::strstr(frame.lines[1], "CHUA H.CHUAN"));
   assert(std::strcmp(frame.lines[6], "CAN HIEU CHUAN") == 0);
+  safety.rawAdc=2468;
+  frame=h2t::displayFrame(safety,network,"ABCDEF",200);
+  assert(std::strcmp(frame.lines[1],"ADC:2468 CHUA H.CHUAN")==0);
+  safety.rawAdc=-1;
   safety.calibrated = true; safety.sensorValid = false;
   frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
   assert(std::strcmp(frame.lines[1], "Do am: LOI / CU") == 0);

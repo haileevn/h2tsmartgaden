@@ -28,6 +28,15 @@ Nhấn Deploy. `migrate`, `mqtt-tls-init`, `mqtt-auth` là tác vụ one-shot; E
 
 ## 3. MQTT TLS cho ESP32
 
+Nếu ESP32 đã hiện Wi-Fi/IP nhưng web vẫn `Offline`, kiểm tra kết nối MQTT riêng:
+
+1. Giữ `MQTT_BIND_ADDRESS=0.0.0.0` trong Environment Variables của resource, rồi rebuild/redeploy đúng Compose khi người vận hành thực hiện.
+2. Firewall VPS/router phía trước VPS phải cho TCP **8883** tới broker; proxy HTTPS 443 của Coolify không thay thế đường này. Nếu dùng Cloudflare, hostname `sg.h2t.dev` phục vụ MQTT TCP thường cần DNS-only.
+3. Đảm bảo `mosquitto`, `worker`, `mqtt-auth-sync` hoạt động và `mqtt-tls-init`/`mqtt-auth` hoàn tất. Không tạo lại CA, keys hoặc xóa volumes để chữa lỗi kết nối.
+4. Trên `/setup` cắm USB, xem host/port broker, `Đồng bộ giờ` và `Mã MQTT`. Mã 4/5 cần kiểm tra credentials/auth-sync; -2/-4 có thể liên quan TCP/DNS/TLS. Không gửi password/token hoặc tắt xác minh TLS.
+
+Ghép tài khoản bằng HTTPS thành công chỉ xác nhận ownership. Chỉ telemetry mới nhận qua MQTT mới cập nhật Online/độ ẩm. Hiệu chuẩn qua USB vẫn dùng được khi broker chưa kết nối.
+
 Stack tự tạo **CA MQTT riêng** trong persistent volume `mqtt-certs`. Chứng chỉ broker có SAN **mosquitto** (worker nội bộ) và **sg.h2t.dev** (ESP32), không dùng certificate localhost phát triển. CA public trả cho ESP32 qua HTTPS bootstrap đã xác thực; thiết bị kiểm tra TLS/hostname broker bằng CA này. Không cần bỏ xác minh TLS hoặc sửa firmware.
 
 CA private key chỉ nằm trong volume,0600; không được trả qua API hoặc đưa GitHub. Leaf certificate90ngày; tác vụ init tự gia hạn khi chạy lại và còn dưới30ngày, giữ nguyên CA để thiết bị cũ tiếp tục tin. **Cần lên lịch chạy lại ít nhất hàng tuần**: chạy service mqtt-tls-init (hoặc trong terminal của nó, quyềnroot: `python /app/scripts/init_mqtt_tls.py`) rồi restart service mosquitto và tạo lại mqtt-auth-sync để gắn PID namespace của broker mới. Trên CLI server dùng cùng project/biến của resource:

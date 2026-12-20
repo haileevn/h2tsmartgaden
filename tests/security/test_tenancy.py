@@ -192,6 +192,63 @@ def test_historical_telemetry_not_live(garden):
     assert dashboard["devices"][0]["last_seen"] is None
 
 
+def test_invalid_sensor_telemetry_keeps_device_online_without_fake_moisture(garden):
+    with transaction() as db:
+        ingest(
+            db,
+            garden[5]["id"],
+            reading(moisture=None, sensor_quality="INVALID", raw_adc=0),
+        )
+    device = garden[0].get("/api/v1/dashboard").json()["devices"][0]
+    assert device["last_seen"] is not None
+    assert device["moisture"] is None
+    assert device["sensor_quality"] == "INVALID"
+
+
+def test_reported_calibration_does_not_unlock_or_create_watering_tasks(
+    garden, accounts
+):
+    id = garden[5]["id"]
+    with transaction() as db:
+        db.get(Device, id).locked = True
+        ingest(
+            db,
+            id,
+            reading(
+                mode="DISABLED",
+                calibrated=True,
+                commissioned=False,
+                emergency_locked=False,
+            ),
+        )
+    dashboard = garden[0].get("/api/v1/dashboard").json()
+    device = dashboard["devices"][0]
+    assert device["mode"] == "DISABLED"
+    assert device["calibrated"] and not device["commissioned"] and device["locked"]
+    assert not dashboard["approvals"] and not dashboard["tasks"]
+    assert not accounts[1][0].get("/api/v1/dashboard").json()["devices"]
+    with transaction() as db:
+        ingest(db, id, reading(mode="AUTO", commissioned=True, sequence=0))
+        ingest(
+            db,
+            id,
+            reading(
+                mode="AUTO", commissioned=True, sequence=2, timestamp=time.time() - 3600
+            ),
+        )
+    assert garden[0].get("/api/v1/dashboard").json()["devices"][0]["mode"] == "DISABLED"
+
+
+def test_stale_sample_is_online_but_cannot_be_watering_evidence(garden):
+    with transaction() as db:
+        ingest(db, garden[5]["id"], reading(sample_age_ms=16000))
+    dashboard = garden[0].get("/api/v1/dashboard").json()
+    assert dashboard["devices"][0]["last_seen"] is not None
+    assert dashboard["devices"][0]["sensor_quality"] == "STALE"
+    assert dashboard["devices"][0]["moisture"] is None
+    assert not dashboard["approvals"] and not dashboard["tasks"]
+
+
 def test_emergency_stop_requires_ack_and_blocks_open(garden):
     approval = dry(garden)
     stopped = (

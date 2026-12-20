@@ -12,6 +12,7 @@
 #include "onboarding.h"
 #include "oled_display.h"
 #include "../../shared/device_button.h"
+#include "../../shared/soil_sensor.h"
 #include <esp_partition.h>
 #include "../../shared/irrigation_engine.h"
 
@@ -30,7 +31,7 @@ h2t::Engine* engine=nullptr;
 h2t::Config config;
 QueueHandle_t incoming, outgoing;
 struct Message {char payload[1024];};
-String deviceId,bootId; uint32_t sequence=0,lastSample=0,lastPublish=0;float moisture=0;bool sensorValid=false;
+String deviceId,bootId; uint32_t sequence=0,lastSample=0,lastPublish=0;float moisture=0;int rawAdc=-1;bool sensorValid=false;
 WiFiClientSecure tls;
 PubSubClient mqtt(tls);
 String prefix;
@@ -39,9 +40,23 @@ Onboarding onboarding;
 uint32_t journalDrops=0;
 uint32_t eventSequence=0;
 QueueHandle_t displaySafetyQueue=nullptr,displayNetworkQueue=nullptr;
+QueueHandle_t sensorSnapshotQueue=nullptr;
+h2t::SoilCalibration soilCalibration;
 uint32_t lastDisplay=0;
 h2t::DeviceButton physicalButton;
 h2t::ConnectionBlink statusBlink;
+
+void loadCalibration(){
+ JsonDocument doc;bool hasDocument=prefs.isKey("calibration");
+ bool parsed=hasDocument&&!deserializeJson(doc,prefs.getString("calibration"));
+ soilCalibration=hasDocument?h2t::SoilCalibration{parsed?doc["dry_adc"]|0:0,parsed?doc["wet_adc"]|0:0}:h2t::SoilCalibration{prefs.getInt("dry_adc",0),prefs.getInt("wet_adc",0)};
+ config.calibrated=soilCalibration.valid(hardware.adcMaximum)&&(!hasDocument||(parsed&&doc["schema_version"]==1));
+ config.commissioned=config.calibrated&&(hasDocument?(doc["commissioned"]|false):prefs.getBool("commissioned",false));
+ config.offlineAuto=config.commissioned&&(hasDocument?(doc["offline_auto_enabled"]|false):prefs.getBool("offline_auto",false));
+ String mode=hasDocument?String(doc["mode"]|"DISABLED"):prefs.getString("mode","DISABLED");
+ if(!config.commissioned)mode="DISABLED";
+ config.mode=mode=="AUTO"?h2t::Mode::Auto:mode=="SEMI_AUTO"?h2t::Mode::SemiAuto:mode=="MANUAL"?h2t::Mode::Manual:mode=="SCHEDULED"?h2t::Mode::Scheduled:h2t::Mode::Disabled;
+}
 
 // Safety loop only copies bounded POD data into a one-slot queue, with no wait.
 void queueDisplay(uint32_t now){
@@ -49,6 +64,7 @@ void queueDisplay(uint32_t now){
  lastDisplay=now;
  h2t::DisplaySafety safety;
  safety.capturedAt=now;safety.sampledAt=lastSample;safety.moisture=moisture;
+ safety.rawAdc=rawAdc;
  safety.calibrated=config.calibrated;safety.commissioned=config.commissioned;
  safety.sensorValid=sensorValid;safety.setup=onboarding.setupActive();
  safety.valveCommand=engine->open();safety.mode=config.mode;safety.state=engine->state();
@@ -89,7 +105,8 @@ void networkTask(void*){
   else {deviceId=prefs.getString("device_id");ca=prefs.getString("ca");host=prefs.getString("mqtt_host");credential=prefs.getString("mqtt_pass");}
   prefix="h2t/smartgarden/v1/devices/"+deviceId;
   if(!ca.isEmpty())tls.setCACert(ca.c_str());
-  mqtt.setServer(host.c_str(),error?prefs.getUInt("mqtt_port",8883):cloud["mqtt_port"]|8883);
+  int port=error?prefs.getUInt("mqtt_port",8883):cloud["mqtt_port"]|8883;
+  mqtt.setServer(host.c_str(),port);onboarding.mqttEndpoint(host,port);
  };
  loadCloud();mqtt.setBufferSize(1400);mqtt.setSocketTimeout(2);
  onboarding.journalReady.store(journal.begin());
@@ -102,14 +119,19 @@ void networkTask(void*){
  for(;;){
   onboarding.tick();
   if(onboarding.credentialsChanged){onboarding.credentialsChanged=false;mqtt.disconnect();loadCloud();}
-  onboarding.mqttConnected.store(mqtt.connected());
+  onboarding.mqttConnected.store(mqtt.connected());onboarding.mqttState.store(mqtt.state());
+  h2t::SensorSnapshot snapshot;if(xQueueReceive(sensorSnapshotQueue,&snapshot,0)==pdTRUE)onboarding.sensorSnapshot(snapshot);
   if(displayNetworkQueue&&uint32_t(millis()-displayPublished)>=500){
    displayPublished=millis();h2t::DisplayNetwork net;net.capturedAt=displayPublished;
    net.wifi=WiFi.status()==WL_CONNECTED;net.mqtt=mqtt.connected();net.paired=!deviceId.isEmpty();net.indicator=onboarding.indicatorSnapshot(net.wifi);net.preferences=onboarding.displayPreferencesSnapshot();
    String ip=net.wifi?WiFi.localIP().toString():"--";snprintf(net.ip,sizeof(net.ip),"%.15s",ip.c_str());
    xQueueOverwrite(displayNetworkQueue,&net);
   }
-  Message queued;while(xQueueReceive(outgoing,&queued,0)==pdTRUE){if(!journal.append(queued.payload))++journalDrops;}
+  Message queued;while(xQueueReceive(outgoing,&queued,0)==pdTRUE){
+   if(!journal.append(queued.payload))++journalDrops;
+   // Send current evidence promptly; history keeps its original timestamp and is still retried/ACKed.
+   if(mqtt.connected()){JsonDocument doc;deserializeJson(doc,queued.payload);bool isAck=doc["command_id"].is<const char*>();mqtt.publish((prefix+(isAck?"/commands/ack":"/telemetry")).c_str(),queued.payload,false);}
+  }
   if(WiFi.status()==WL_CONNECTED){
    if(!timeRequested){configTime(0,0,"pool.ntp.org","time.cloudflare.com");timeRequested=true;}
    if(!mqtt.connected()&&!deviceId.isEmpty()&&!ca.isEmpty()&&!host.isEmpty()&&time(nullptr)>1700000000&&int32_t(millis()-retry)>=0){
@@ -161,12 +183,11 @@ void setup(){
  if(hardware.statusLed>=0){digitalWrite(hardware.statusLed,LOW);pinMode(hardware.statusLed,OUTPUT);}
  Serial.begin(115200);analogReadResolution(hardware.adcBits);prefs.begin("h2t",false);mountJournal();
  engine=new h2t::Engine(safety,valve);engine->boot(prefs.getBool("lock",false),prefs.getUInt("budget",0),prefs.isKey("budget"));
- config.calibrated=prefs.isKey("dry_adc")&&prefs.isKey("wet_adc");config.commissioned=prefs.getBool("commissioned",false);config.offlineAuto=prefs.getBool("offline_auto",false);
- String mode=prefs.getString("mode","DISABLED");
- config.mode=mode=="AUTO"?h2t::Mode::Auto:mode=="SEMI_AUTO"?h2t::Mode::SemiAuto:mode=="MANUAL"?h2t::Mode::Manual:mode=="SCHEDULED"?h2t::Mode::Scheduled:h2t::Mode::Disabled;
+ loadCalibration();
  engine->configure(config);
  loadLedger();deviceId=prefs.getString("device_id");bootId=String(esp_random(),HEX)+String(esp_random(),HEX);prefix="h2t/smartgarden/v1/devices/"+deviceId;
  incoming=xQueueCreate(8,sizeof(Message));outgoing=xQueueCreate(32,sizeof(Message));
+ sensorSnapshotQueue=xQueueCreate(1,sizeof(h2t::SensorSnapshot));
  displaySafetyQueue=xQueueCreate(1,sizeof(h2t::DisplaySafety));displayNetworkQueue=xQueueCreate(1,sizeof(h2t::DisplayNetwork));
  if(displaySafetyQueue&&displayNetworkQueue)xTaskCreate(displayTask,"h2t-oled",4096,nullptr,0,nullptr);
  esp_task_wdt_init(5,true);esp_task_wdt_add(nullptr);xTaskCreate(networkTask,"h2t-network",16384,nullptr,1,nullptr);
@@ -182,10 +203,14 @@ void loop(){
  if(gesture==h2t::ButtonGesture::Hold)onboarding.requestSetup();
  h2t::approvePhysicalButton(gesture,*engine,config.mode,onboarding.setupActive(),now);
  bool inSetup=onboarding.setupActive();
+ if(onboarding.calibrationChanged.exchange(false)){engine->stop(now);loadCalibration();h2t::Config applied=config;if(inSetup)applied.mode=h2t::Mode::Disabled;engine->configure(applied);lastSample=now-1000;onboarding.publishNow.store(true);}
  if(inSetup&&!wasSetup){engine->stop(now);h2t::Config blocked=config;blocked.mode=h2t::Mode::Disabled;engine->configure(blocked);}
  if(!inSetup&&wasSetup)engine->configure(config);
  wasSetup=inSetup;
- if(uint32_t(now-lastSample)>=1000){lastSample=now;int raw=analogRead(hardware.soilAdc),dry=prefs.getInt("dry_adc",0),wet=prefs.getInt("wet_adc",0);sensorValid=config.calibrated&&dry!=wet&&raw>0&&raw<hardware.adcMaximum;moisture=sensorValid?constrain(100.0f*(raw-dry)/(wet-dry),0.0f,100.0f):0;engine->sample(moisture,sensorValid,now);}
+ if(uint32_t(now-lastSample)>=1000){
+  lastSample=now;rawAdc=analogRead(hardware.soilAdc);sensorValid=config.calibrated&&soilCalibration.rawValid(rawAdc,hardware.adcMaximum);moisture=sensorValid?soilCalibration.percent(rawAdc):0;engine->sample(moisture,sensorValid,now);
+  h2t::SensorSnapshot sample;sample.sampledAt=now;sample.raw=rawAdc;sample.moisture=moisture;sample.valid=sensorValid;sample.calibrated=config.calibrated;sample.commissioned=config.commissioned;sample.dry=soilCalibration.dry;sample.wet=soilCalibration.wet;sample.locked=engine->state()==h2t::State::Locked;snprintf(sample.mode,sizeof(sample.mode),"%s",h2t::displayMode(config.mode));xQueueOverwrite(sensorSnapshotQueue,&sample);
+ }
  Message m;
  if(xQueueReceive(incoming,&m,0)==pdTRUE){
   JsonDocument doc;if(!deserializeJson(doc,m.payload)){
@@ -213,6 +238,6 @@ void loop(){
  queueDisplay(now);
  if(!activeCommand.isEmpty()&&(engine->state()==h2t::State::Completed||engine->state()==h2t::State::Fault||engine->state()==h2t::State::Locked||engine->state()==h2t::State::Stopped)){acknowledge(activeCommand.c_str(),engine->state()==h2t::State::Completed?"COMPLETED":"FAILED");for(int i=0;i<32;++i)if(ledger[i].id==activeCommand){ledger[i].status=engine->state()==h2t::State::Completed?"COMPLETED":"FAILED";saveLedger(i);}
  activeCommand="";}
- if(onboarding.publishNow.exchange(false)||uint32_t(now-lastPublish)>=onboarding.telemetrySeconds.load()*1000){lastPublish=now;JsonDocument doc;doc["schema_version"]=1;doc["event_id"]=bootId+"-"+String(++sequence);doc["boot_id"]=bootId;doc["sequence"]=sequence;time_t clock=time(nullptr);doc["timestamp"]=clock>1700000000?clock:0;doc["timestamp_quality"]=clock>1700000000?"SYNCED":"UNKNOWN";doc["moisture_percent"]=moisture;doc["sensor_quality"]=sensorValid?"VALID":"INVALID";doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;queueJson(doc);}
+ if(onboarding.publishNow.exchange(false)||uint32_t(now-lastPublish)>=onboarding.telemetrySeconds.load()*1000){lastPublish=now;JsonDocument doc;doc["schema_version"]=1;doc["event_id"]=bootId+"-"+String(++sequence);doc["boot_id"]=bootId;doc["sequence"]=sequence;time_t clock=time(nullptr);doc["timestamp"]=clock>1700000000?clock:0;doc["timestamp_quality"]=clock>1700000000?"SYNCED":"UNKNOWN";if(sensorValid)doc["moisture_percent"]=moisture;else doc["moisture_percent"]=nullptr;if(rawAdc>=0)doc["raw_adc"]=rawAdc;doc["sample_age_ms"]=uint32_t(now-lastSample);doc["calibrated"]=config.calibrated;doc["commissioned"]=config.commissioned;doc["mode"]=h2t::displayMode(config.mode);doc["emergency_locked"]=engine->state()==h2t::State::Locked;doc["sensor_quality"]=sensorValid?"VALID":"INVALID";doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;queueJson(doc);}
  delay(1);
 }

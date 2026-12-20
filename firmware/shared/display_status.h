@@ -17,6 +17,7 @@ struct DisplayPreferences {
 struct DisplaySafety {
   uint32_t capturedAt = 0, sampledAt = 0, staleMs = 15000;
   float moisture = 0;
+  int rawAdc = -1;
   bool calibrated = false, commissioned = false, sensorValid = false;
   bool setup = false, valveCommand = false;
   Mode mode = Mode::Disabled;
@@ -71,7 +72,11 @@ inline DisplayFrame displayFrame(const DisplaySafety& safety, const DisplayNetwo
     line(6, "Kiem tra thiet bi");
     return frame;
   }
-  if (!safety.calibrated) line(1, "Do am: CHUA H.CHUAN");
+  if (!safety.calibrated) {
+    if (safety.rawAdc >= 0 && uint32_t(now-safety.sampledAt) <= safety.staleMs)
+      std::snprintf(frame.lines[1], sizeof(frame.lines[1]), "ADC:%d CHUA H.CHUAN", safety.rawAdc);
+    else line(1, "Do am: CHUA H.CHUAN");
+  }
   else if (!safety.sensorValid || !std::isfinite(safety.moisture) ||
            safety.moisture < 0 || safety.moisture > 100 ||
            uint32_t(now - safety.sampledAt) > safety.staleMs) line(1, "Do am: LOI / CU");

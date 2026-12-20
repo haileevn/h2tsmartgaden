@@ -10,9 +10,17 @@ class TelemetryContract(BaseModel):
     sequence: int = Field(ge=0)
     timestamp: float = Field(ge=0)
     timestamp_quality: Literal["SYNCED", "ESTIMATED", "UNKNOWN"]
-    moisture_percent: float = Field(ge=0, le=100)
+    moisture_percent: float | None = Field(default=None, ge=0, le=100)
     sensor_quality: Literal["VALID", "INVALID", "UNKNOWN", "STALE"]
     valve_commanded_state: bool = False
+    raw_adc: int | None = Field(default=None, ge=0, le=4095)
+    sample_age_ms: int | None = Field(default=None, ge=0)
+    mode: (
+        Literal["DISABLED", "MANUAL", "SEMI_AUTO", "AUTO", "SCHEDULED", "LOCKED"] | None
+    ) = None
+    calibrated: bool | None = None
+    commissioned: bool | None = None
+    emergency_locked: bool | None = None
 
 
 class AckContract(BaseModel):

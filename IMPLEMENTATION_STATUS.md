@@ -185,3 +185,11 @@ SIMULATION_VERIFIED bổ sung: 8 Playwright trên web/API localhost với SQLite
 Bảng `Bảng kết nối chân linh kiện` được đưa lên ngay trước sơ đồ, theo board đang chọn, gồm cảm biến, van/MOSFET, nút 4 chân, driver LED riêng, nguồn LED 12–24V, OLED SSD1306 và nguồn USB ESP32. Bổ sung kiểm thử Vitest cho thứ tự hiển thị và các chân GND/Source; hai Playwright browser test chạy với API source mới, kiểm tra bốn board, SVG, bản in, mobile và quyền flash.
 
 Đã chạy: 81 Pytest, 53 Vitest, TypeScript, Next production build và 2 Playwright browser test. API container đang chạy trong workspace vẫn là image catalog cũ nên không dùng để kết luận lượt browser; stack triển khai mới sẽ build API/web đồng thời từ `main`. Chưa HARDWARE_VERIFIED.
+
+## Hiệu chuẩn cảm biến và chẩn đoán MQTT — 2026-12-20
+
+Đã thêm wizard `/setup#calibration` qua Web Serial cho Capacitive Soil Moisture v2: đọc ADC thô, lấy mốc khô/ướt từ mẫu mới, kiểm tra dải/span, lưu trực tiếp vào NVS và giữ `DISABLED`/chưa commissioning. Firmware OLED hiển thị ADC khi chưa hiệu chuẩn; telemetry báo `raw_adc`, `sample_age_ms`, `calibrated`, `commissioned`, `mode`, `emergency_locked`. API giữ thiết bị online khi mẫu lỗi nhưng không tạo `moisture` giả hoặc approval; reported calibration không tự xóa emergency lock.
+
+Trang setup hiển thị chẩn đoán MQTT host/port, mã trạng thái, đồng bộ giờ và lý do mất kết nối. `sg.h2t.dev:443` đã reachable trong lần kiểm tra; TCP `8883` timeout từ môi trường kiểm tra, nên thiết bị có thể có Wi-Fi/IP nhưng vẫn Offline nếu firewall/DNS/broker Coolify chưa thông.
+
+Kiểm chứng: 84 Pytest, 56 Vitest, TypeScript, Ruff, native display/sensor tests, bốn PlatformIO target và 7 Playwright setup/studio/calibration tests. Chưa `HARDWARE_VERIFIED`, chưa flash board thật và chưa đo ADC/radio/MQTT trên thiết bị người dùng.
