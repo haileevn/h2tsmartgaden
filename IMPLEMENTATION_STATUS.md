@@ -229,3 +229,9 @@ Kiểm chứng gói OLED Setup: 14 Pytest package/board/Studio, 77 Vitest, TypeS
 Sau phục hồi, thiết bị vẫn DISABLED; người dùng phải lưu cấu hình tưới riêng. Worker gửi xác nhận không retain, firmware lưu ACK vào NVS và gửi telemetry mới; chỉ khi đó phiếu mới COMPLETED. Mất MQTT giữ chờ và chặn bật mode. Đã chạy 100 Pytest (gồm 14 lock recovery), 80 Vitest, TypeScript, Next production build, Ruff, 23 native safety scenarios và bốn PlatformIO target. Chưa HARDWARE_VERIFIED.
 
 Gói cuối: C3 `46541162f3d38cd1`, ESP32 `ce80a63615f48a97`, S2 `b2e780be504830c6`, S3 `01d24aa665c5db1f`. Manifest giữ `hardware_verified=false`; không nạp USB hay mở van thật.
+
+## Giao diện phân quyền và responsive — 2026-12-20
+
+Dashboard đã gom chức năng thành card có icon; menu mobile có lớp nền, nút đóng, đóng bằng Escape và bố cục một cột. `/setup` chỉ render công cụ sau khi phiên đăng nhập có quyền OWNER/ADMIN tenant hoặc quản trị nền tảng; tài khoản khác nhận card hướng dẫn quyền. Link flash tiếp tục tuân thủ FlashAccessGrant và Firmware Studio chỉ platform admin. Toast dùng portal, có icon đóng, aria-live, tự đóng có thể dừng khi hover/focus và dùng chung cho tài khoản, quyền flash, dashboard.
+
+Đã chạy 100 Pytest, 80 Vitest, TypeScript, Next production build, Ruff và `git diff --check`. Chưa chạy browser E2E lượt giao diện này; chưa HARDWARE_VERIFIED.

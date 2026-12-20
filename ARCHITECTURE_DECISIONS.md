@@ -140,3 +140,7 @@ Emergency lock không được xóa bằng cấu hình tưới, reboot hoặc re
 Worker/API chỉ bỏ `Device.locked` khi telemetry mới chứng minh đúng recovery ID, `emergency_locked=false`, `mode=DISABLED`, `commissioned=false`, sensor valid, sample ≤3 giây và valve commanded OFF; server phải đánh dấu ticket USB confirmed trước. Replay, ticket sai tenant/hardware, stale/invalid sensor, generic ACK, expiry hoặc emergency-stop mới giữ khóa. Sau phục hồi phải commissioning/configure lại riêng.
 
 Hoàn tất được tách khỏi publish: sau `USB_CONFIRMED`, worker xóa retained lock và gửi `lock_recovery_confirmed` không retain. Firmware chỉ lưu `recovery_ack` khi đang DISABLED/decommissioned/unlocked và recovery ID khớp NVS. Telemetry mới mang ACK đúng ID mới đưa phiếu sang `COMPLETED`; publish đơn thuần không đủ. Non-DISABLED USB config bị chặn khi chưa có ACK lưu trên box.
+
+## ADR — Hiển thị công cụ theo quyền và phản hồi giao diện (2026-12-20)
+
+Dashboard không hiển thị link USB/firmware cho phiên chưa xác thực. `/setup` đọc `can_configure_devices` từ `/auth/me`: OWNER/ADMIN tenant hoặc SUPER_ADMIN/PLATFORM_ADMIN mới render công cụ; người khác chỉ thấy card yêu cầu quyền. `/flash` vẫn dùng `require_flash` vì FlashAccessGrant là quyền được cấp riêng; `/firmware` vẫn platform-admin-only. Các thao tác dùng card/icon và Toast portal có nút đóng, aria-live, tự đóng có thể dừng khi người dùng hover/focus. Menu mobile có backdrop, nút đóng và Escape.

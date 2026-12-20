@@ -2,6 +2,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { ShieldCheck, Search, Usb } from "lucide-react";
 import { Button } from "./ui/button";
+import { Toast,type ToastTone } from "./ui/toast";
 type Account = {
   id: string;
   name: string;
@@ -15,8 +16,7 @@ export function FlashPermissions() {
     [filter, setFilter] = useState(""),
     [offset, setOffset] = useState(0),
     [next, setNext] = useState<number | null>(null),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState(""),
+    [toast, setToast] = useState<{message:string;tone:ToastTone}|null>(null),
     [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     const response = await fetch(
@@ -29,7 +29,7 @@ export function FlashPermissions() {
     setNext(body.next_offset);
   }, [filter, offset]);
   useEffect(() => {
-    load().catch((e) => setError(e.message));
+    load().catch((e) => setToast({message:e.message,tone:"error"}));
   }, [load]);
   function search(event: FormEvent) {
     event.preventDefault();
@@ -38,8 +38,7 @@ export function FlashPermissions() {
   }
   async function toggle(user: Account) {
     setBusy(true);
-    setError("");
-    setNotice("");
+    setToast(null);
     try {
       const response = await fetch(
         `/api/v1/platform/users/${user.id}/flash-access`,
@@ -52,12 +51,10 @@ export function FlashPermissions() {
       );
       const body = await response.json();
       if (!response.ok) throw Error(body.detail || "Không cập nhật được quyền");
-      setNotice(
-        `${user.flash_enabled ? "Đã thu hồi" : "Đã cấp"} quyền flash cho ${user.email}`,
-      );
+      setToast({message:`${user.flash_enabled ? "Đã thu hồi" : "Đã cấp"} quyền flash cho ${user.email}`,tone:"success"});
       await load();
     } catch (e) {
-      setError((e as Error).message);
+      setToast({message:(e as Error).message,tone:"error"});
     } finally {
       setBusy(false);
     }
@@ -98,16 +95,7 @@ export function FlashPermissions() {
           Tìm
         </Button>
       </form>
-      {error && (
-        <p role="alert" className="alert error">
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="alert success">
-          {notice}
-        </p>
-      )}
+      <Toast message={toast?.message} tone={toast?.tone} onClose={()=>setToast(null)}/>
       <div>
         {users.map((user) => (
           <div className="task-row" key={user.id}>

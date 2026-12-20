@@ -142,12 +142,20 @@ def me(user=Depends(identity)):
         u = db.get(User, user)
         settings = db.get(AccountSettings, user)
         role = db.get(PlatformRole, user)
+        can_configure_devices = bool(
+            role and role.role in ("SUPER_ADMIN", "PLATFORM_ADMIN")
+        ) or db.scalar(
+            select(Member.user_id).where(
+                Member.user_id == user, Member.role.in_(("OWNER", "ADMIN"))
+            )
+        ) is not None
         return {
             "id": u.id,
             "email": u.email,
             "name": u.name,
             "settings": serialize(settings) if settings else None,
             "platform_role": role.role if role else None,
+            "can_configure_devices": can_configure_devices,
         }
 
 

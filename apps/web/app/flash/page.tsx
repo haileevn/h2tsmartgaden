@@ -814,7 +814,7 @@ export default function FlashPage() {
             <div ref={logEnd} />
           </div>
         </section>
-        <p><Link href="/setup">Tiếp tục: cấu hình Wi-Fi và ghép tài khoản</Link>{studioAllowed&&<> · <Link href="/firmware">Thiết kế profile firmware</Link></>}</p><footer className="flash-footer">
+        {studioAllowed&&<p><Link href="/setup">Tiếp tục: cấu hình Wi-Fi và ghép tài khoản</Link> · <Link href="/firmware">Thiết kế profile firmware</Link></p>}<footer className="flash-footer">
           <span>
             <Leaf size={14} />
             H2T Smart Garden · Công cụ nạp USB
