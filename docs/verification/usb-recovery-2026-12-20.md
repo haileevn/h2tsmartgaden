@@ -12,7 +12,7 @@
 ## Kết quả đã chạy
 
 - BUILD_VERIFIED: PlatformIO C3 Super Mini, ESP32 WROOM, S2 Saola, S3 N8; Next production build và TypeScript.
-- TEST_VERIFIED: 85 Vitest; 30 Pytest cho lock recovery, package, board/access; 23 native safety scenarios và soil-sensor guards; Ruff; git diff --check.
+- TEST_VERIFIED: 88 Vitest; 30 Pytest cho lock recovery, package, board/access; 23 native safety scenarios và soil-sensor guards; Ruff; git diff --check.
 - SIMULATION_VERIFIED: status USB chậm 15 giây vẫn nhận ACK, không retry mutation; write OS treo vẫn timeout; poll 12 giây chỉ có một request, unlock chờ poll rồi giữ USB; timeout thật xóa ADC và dừng poll; recovery FAILED không gọi cloud confirmation.
 - Backend kiểm tra hai tenant, quyền OPERATOR, sai hardware, replay/expiry, mới emergency-stop và MQTT evidence.
 - Chưa HARDWARE_VERIFIED: chưa flash board, chưa kiểm tra jitter/heap/stack khi RF/TLS trên C3 thật; chưa mở van.

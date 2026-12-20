@@ -58,3 +58,5 @@
 | P9-18 | 9 | Ẩn công cụ firmware/thiết bị theo quyền, card/toast/mobile responsive | P1 | TEST_VERIFIED / BUILD_VERIFIED | P9-17 | UI không lộ công cụ trước đăng nhập; setup OWNER/ADMIN; flash grant; toast đóng được; mobile không tràn ngang |
 | P9-19 | 9 | Dừng polling USB sau timeout, xóa status cũ và không lặp toast | P1 | TEST_VERIFIED / BUILD_VERIFIED | P9-18 | USB timeout đóng phiên, status cũ bị xóa, kết nối lại tạo phiên mới; 80 Vitest và Next build |
 | P9-20 | 9 | USB/lock recovery reliability under MQTT TLS stalls | P0 | BUILD_VERIFIED / TEST_VERIFIED / SIMULATION_VERIFIED | P9-17 | USB setup task độc lập MQTT, TLS handshake bounded, Web Serial timeout 30s, không đóng phiên do polling chồng; chưa HARDWARE_VERIFIED |
+
+| P9-21 | 9 | Recovery ticket rebind sau local unlock trước khi telemetry đến | P0 | BUILD_VERIFIED / TEST_VERIFIED / SIMULATION_VERIFIED | P9-20 | REC2 USB gắn ticket mới vào DISABLED hiện hữu, không unlock remote, chỉ bật config sau MQTT evidence; chưa HARDWARE_VERIFIED |

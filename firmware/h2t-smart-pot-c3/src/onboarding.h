@@ -77,7 +77,7 @@ class Onboarding {
    res["factory_ready"]=true;res["paired"]=!store.getString("device_id").isEmpty();
    res["setup_active"]=active.load();res["telemetry_seconds"]=telemetrySeconds.load();
    res["mqtt"]=mqttConnected.load();res["label"]=profile["label"]|"H2T Smart Pot";
-   res["journal_ready"]=journalReady.load();res["firmware"]="H2T V5 · " H2T_CHIP_FAMILY " · USB2";res["board_id"]=H2T_PROFILE_ID;res["setup_pin"]=H2T_SETUP_PIN;res["soil_pin"]=H2T_SOIL_ADC;res["valve_pin"]=H2T_VALVE_PIN;
+   res["journal_ready"]=journalReady.load();res["firmware"]="H2T V5 · " H2T_CHIP_FAMILY " · USB2 REC2";res["board_id"]=H2T_PROFILE_ID;res["setup_pin"]=H2T_SETUP_PIN;res["soil_pin"]=H2T_SOIL_ADC;res["valve_pin"]=H2T_VALVE_PIN;
    auto indicator=indicatorSnapshot(WiFi.status()==WL_CONNECTED);
    res["oled_connected"]=oledAddress.load()!=0;res["oled_address"]=oledAddress.load();res["oled_sda"]=H2T_OLED_SDA;res["oled_scl"]=H2T_OLED_SCL;res["led_pin"]=H2T_STATUS_LED_PIN;res["led_pattern"]=h2t::connectionLabel(indicator);
    res["wifi_change"]=wifiPhase;res["wifi_message"]=wifiMessage;res["studio_supported"]=true;
@@ -87,7 +87,7 @@ class Onboarding {
    if(sensor.raw>=0)res["sample_age_ms"]=sensor.ageMs(now);
    res["calibrated"]=sensor.calibrated;res["commissioned"]=sensor.commissioned;
    res["mode"]=sensor.mode;res["emergency_locked"]=sensor.locked;
-   res["lock_reason"]=sensor.lockReason;res["lock_recovery_supported"]=true;res["lock_recovery_id"]=sensor.recoveryId;
+   res["lock_reason"]=sensor.lockReason;res["lock_recovery_supported"]=true;res["lock_recovery_resume_supported"]=true;res["lock_recovery_id"]=sensor.recoveryId;
    res["lock_recovery_pending"]=!sensor.recoveryConfirmed;
    res["lock_recovery_state"]=clearLockDone.load()?(clearLockSuccess.load()?"CLEARED":recoveryId[0]?"FAILED":"IDLE"):"PENDING";
    res["start_threshold"]=sensor.startThreshold;res["target_moisture"]=sensor.targetMoisture;res["target_delta"]=sensor.targetDelta;res["minimum_moisture_improvement"]=sensor.minimumImprovement;

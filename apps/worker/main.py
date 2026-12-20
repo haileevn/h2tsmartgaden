@@ -20,8 +20,23 @@ if os.getenv("MQTT_CA"):
 
 
 def connected(c, userdata, flags, reason, properties):
+    if reason.is_failure:
+        logging.error("MQTT worker connection rejected: %s", reason)
+        return
+    logging.info("MQTT worker connected; subscribing telemetry and command ACK")
     c.subscribe("h2t/smartgarden/v1/devices/+/telemetry", qos=1)
     c.subscribe("h2t/smartgarden/v1/devices/+/commands/ack", qos=1)
+
+
+def subscribed(c, userdata, mid, reasons, properties):
+    if any(reason.is_failure for reason in reasons):
+        logging.error("MQTT subscription rejected mid=%s reasons=%s", mid, reasons)
+    else:
+        logging.info("MQTT subscription confirmed mid=%s", mid)
+
+
+def disconnected(c, userdata, flags, reason, properties):
+    logging.warning("MQTT worker disconnected: %s", reason)
 
 
 def received(c, userdata, message):
@@ -41,6 +56,15 @@ def received(c, userdata, message):
             scope(db, device.tenant_id)
             if parts[-1] == "telemetry":
                 ingest(db, device_id, payload)
+                if payload.get("lock_recovery_id"):
+                    recovery = db.get(Command, payload["lock_recovery_id"])
+                    logging.info(
+                        "Recovery telemetry device=%s live=%s locked=%s ticket=%s",
+                        device_id,
+                        bool(device.last_seen and time.time() - device.last_seen < 90),
+                        device.locked,
+                        recovery.status if recovery else "UNKNOWN",
+                    )
             else:
                 ack(db, device_id, payload)
         if payload.get("event_id"):
@@ -56,6 +80,8 @@ def received(c, userdata, message):
 
 client.on_connect = connected
 client.on_message = received
+client.on_subscribe = subscribed
+client.on_disconnect = disconnected
 client.connect(
     os.getenv("MQTT_HOST", "mosquitto"), int(os.getenv("MQTT_PORT", "1883")), 30
 )

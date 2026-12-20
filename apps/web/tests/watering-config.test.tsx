@@ -109,9 +109,8 @@ it("does not claim cloud recovery when USB succeeds but MQTT evidence is pending
  fireEvent.click(screen.getByRole("checkbox",{name:"Tôi đã ngắt nguồn 12V của van."}));
  fireEvent.click(screen.getByRole("checkbox",{name:/Tôi đã kiểm tra nguyên nhân khóa/}));
  fireEvent.click(screen.getByRole("button",{name:"Gỡ khóa an toàn qua USB"}));
- await waitFor(()=>expect(errors).toHaveLength(1));
- expect(errors[0]).toContain("telemetry MQTT mới");
- expect(screen.getByRole("button",{name:"Kiểm tra đồng bộ phục hồi"})).toBeTruthy();
+ await waitFor(()=>expect(screen.getByRole("button",{name:"Kiểm tra đồng bộ phục hồi"})).toBeTruthy());
+ expect(errors).toEqual([]);
  expect((screen.getByRole("button",{name:"Lưu cấu hình vận hành"}) as HTMLButtonElement).disabled).toBe(true);
  expect(screen.queryByText(/Đã xác nhận phục hồi USB và server/)).toBeNull();
 });
@@ -119,16 +118,64 @@ it("does not claim cloud recovery when USB succeeds but MQTT evidence is pending
 it("keeps the session and lock when firmware rejects a local recovery",async()=>{
  let submitted=false;const errors:string[]=[];
  const confirmRecovery=vi.fn();
- const request=vi.fn(async<T,>(method:string):Promise<T>=>{
+ const requestMock=vi.fn(async<T,>(method:string):Promise<T>=>{
   if(method==='clear_emergency_lock'){submitted=true;return {pending:true,recovery_id:'b58732f8-1dcd-4a92-859f-a533b0dacb6e'} as T;}
   return {...lockedStatus,lock_recovery_state:submitted?'FAILED':'IDLE'} as T;
  });
+ const request=requestMock as unknown as <T>(method:string,body?:Record<string,unknown>)=>Promise<T>;
  render(<WateringConfig status={lockedStatus} busy={false} request={request} prepareRecovery={async()=>({recovery_id:'b58732f8-1dcd-4a92-859f-a533b0dacb6e',expires:Date.now()/1000+120})} confirmRecovery={confirmRecovery} run={async fn=>{try{await fn();}catch(e){errors.push((e as Error).message);}}} onStatus={()=>{}}/>);
  fireEvent.click(screen.getByRole('checkbox',{name:'Tôi đã ngắt nguồn 12V của van.'}));
  fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã kiểm tra nguyên nhân khóa/}));
  fireEvent.click(screen.getByRole('button',{name:'Gỡ khóa an toàn qua USB'}));
  await waitFor(()=>expect(errors[0]).toMatch(/ESP32 từ chối phục hồi an toàn/));
  expect(confirmRecovery).not.toHaveBeenCalled();
- expect(request.mock.calls.filter(([method])=>method==='clear_emergency_lock')).toHaveLength(1);
+ expect(requestMock.mock.calls.filter(([method])=>method==='clear_emergency_lock')).toHaveLength(1);
  expect(screen.getByText(/PERSISTED_LOCK/)).toBeTruthy();
+});
+
+const pendingStatus={...lockedStatus,emergency_locked:false,mode:'DISABLED',commissioned:false,lock_recovery_pending:true,lock_recovery_id:'old-ticket',lock_recovery_resume_supported:true};
+it('rebinds an expired receipt only after new confirmations and keeps saving blocked until MQTT proof',async()=>{
+ const id='c58732f8-1dcd-4a92-859f-a533b0dacb6e';const writes:Record<string,unknown>[]=[];let submitted=false,confirmed=false;
+ const prepare=vi.fn(async()=>({recovery_id:id,expires:Date.now()/1000+120}));
+ const confirm=vi.fn(async(receipt:string)=>{if(receipt!==id)throw Error('Phiếu phục hồi bị hủy hoặc hết hạn. Khóa server vẫn cần kiểm tra.');confirmed=true;return true;});
+ const request=async<T,>(method:string,body?:Record<string,unknown>):Promise<T>=>{
+  if(method==='status')return {...pendingStatus,lock_recovery_id:submitted?id:'old-ticket',lock_recovery_pending:!confirmed} as T;
+  submitted=true;writes.push({method,...body});return {pending:true,recovery_id:id} as T;
+ };
+ function Harness(){const [current,setCurrent]=React.useState(pendingStatus);return <WateringConfig status={current} busy={false} request={request} prepareRecovery={prepare} confirmRecovery={confirm} run={async fn=>fn()} onStatus={next=>setCurrent(next as typeof pendingStatus)}/>;}
+ render(<Harness/>);
+ fireEvent.click(screen.getByRole('button',{name:'Kiểm tra đồng bộ phục hồi'}));
+ await screen.findByText(/Phiếu phục hồi không còn hiệu lực/);
+ const renew=screen.getByRole('button',{name:'Tạo phiếu mới qua USB'}) as HTMLButtonElement;
+ expect(renew.disabled).toBe(true);expect(prepare).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã ngắt nguồn 12V của van;/}));
+ fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã rà soát lỗi và đồng ý tiếp tục/}));
+ expect((screen.getByRole('button',{name:'Lưu cấu hình vận hành'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.click(renew);
+ await screen.findByText(/Đã xác nhận phục hồi USB và server/);
+ expect(writes).toEqual([{method:'clear_emergency_lock',confirm_valve_power_off:true,confirm_fault_reviewed:true,recovery_id:id,expires:expect.any(Number)}]);
+ expect(prepare).toHaveBeenCalledOnce();expect(confirm).toHaveBeenLastCalledWith(id);
+ expect((screen.getByRole('button',{name:'Lưu cấu hình vận hành'}) as HTMLButtonElement).disabled).toBe(false);
+});
+it('requires REC2 firmware before renewing a receipt and does not silently create a ticket',async()=>{
+ const prepare=vi.fn();
+ render(<WateringConfig status={{...pendingStatus,lock_recovery_resume_supported:false}} busy={false} request={vi.fn()} prepareRecovery={prepare} confirmRecovery={async()=>{throw Error('Phiếu phục hồi bị hủy hoặc hết hạn.');}} run={async fn=>fn()} onStatus={()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Kiểm tra đồng bộ phục hồi'}));
+ await screen.findByRole('link',{name:'Nạp firmware REC2'});
+ fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã ngắt nguồn 12V của van;/}));
+ fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã rà soát lỗi và đồng ý tiếp tục/}));
+ expect((screen.getByRole('button',{name:'Tạo phiếu mới qua USB'}) as HTMLButtonElement).disabled).toBe(true);
+ expect(prepare).not.toHaveBeenCalled();
+});
+it('checks USB identity before requesting a new recovery ticket',async()=>{
+ const prepare=vi.fn(),errors:string[]=[];
+ const request=async<T,>():Promise<T>=>({...pendingStatus,hardware_id:'OTHER-BOARD'} as T);
+ render(<WateringConfig status={pendingStatus} busy={false} request={request} prepareRecovery={prepare} confirmRecovery={async()=>{throw Error('Phiếu phục hồi bị hủy hoặc hết hạn.');}} run={async fn=>{try{await fn();}catch(e){errors.push((e as Error).message);}}} onStatus={()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Kiểm tra đồng bộ phục hồi'}));
+ await screen.findByText(/Phiếu phục hồi không còn hiệu lực/);
+ fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã ngắt nguồn 12V của van;/}));
+ fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã rà soát lỗi và đồng ý tiếp tục/}));
+ fireEvent.click(screen.getByRole('button',{name:'Tạo phiếu mới qua USB'}));
+ await waitFor(()=>expect(errors[0]).toContain('Thiết bị USB đã thay đổi'));
+ expect(prepare).not.toHaveBeenCalled();
 });

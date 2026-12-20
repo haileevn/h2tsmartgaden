@@ -65,8 +65,18 @@ void loadCalibration(){
 // Safety-loop owner only. Commit DISABLED before clearing a persisted lock.
 bool recoverLocalLock(const char* id,double expires,uint32_t submittedAt,uint32_t now){
  if(!onboarding.setupActive()||digitalRead(hardware.button)!=LOW||uint32_t(now-submittedAt)>5000||time(nullptr)<1700000000||expires<=time(nullptr))return false;
- if(engine->open()||!engine->locked()||!config.calibrated||!sensorValid||uint32_t(now-lastSample)>3000||!soilCalibration.rawValid(rawAdc,hardware.adcMaximum))return false;
+ if(engine->open()||!config.calibrated||!sensorValid||uint32_t(now-lastSample)>3000||!soilCalibration.rawValid(rawAdc,hardware.adcMaximum))return false;
  if(prefs.getString("recovery_id")==id)return false;
+ // If the previous ticket expired after the local safety loop already cleared
+ // the lock, bind a fresh server ticket to the still-DISABLED state. This does
+ // not unlock anything and still requires the physical Setup button, fresh ADC
+ // and a valid owner-issued ticket.
+ if(!engine->locked()){
+  String previous=prefs.getString("recovery_id");
+  if(config.mode!=h2t::Mode::Disabled||config.commissioned||previous.length()!=36||prefs.getString("recovery_ack")==previous)return false;
+  if(prefs.putString("recovery_id",id)==0)return false;
+  onboarding.publishNow.store(true);return true;
+ }
  JsonDocument document;document["schema_version"]=1;document["dry_adc"]=soilCalibration.dry;document["wet_adc"]=soilCalibration.wet;
  document["mode"]="DISABLED";document["commissioned"]=false;document["offline_auto_enabled"]=false;
  h2t::Config disabled=config;disabled.mode=h2t::Mode::Disabled;disabled.commissioned=false;disabled.offlineAuto=false;

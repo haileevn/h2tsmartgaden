@@ -152,3 +152,8 @@ Status polling trên Web Serial không được giữ `connection.current` sau t
 ## ADR — USB service console không phụ thuộc MQTT TLS (2026-12-20)
 
 Onboarding/Web Serial chạy task riêng với queue snapshot cấu hình broker; task MQTT là consumer duy nhất của TLS, PubSubClient và offline journal. Vì vậy DNS/TCP/TLS reconnect không khóa serial parser, status hoặc recovery. Handshake MQTT và HTTPS bootstrap có giới hạn 5 giây. Web Serial chờ 30 giây cho từng RPC, serialize polling với thao tác người dùng và vẫn xóa phiên khi timeout thật. Emergency lock không bị bypass: recovery vẫn cần ticket server, Setup GPIO đang giữ, ADC mới, van OFF, DISABLED và bằng chứng MQTT sau đó.
+
+
+## ADR — Không mất khóa khi telemetry trễ sau USB recovery (2026-12-20)
+
+Phiếu `LOCK_RECOVERY` hết hạn sau 5 phút và server không nhận false emergency report để xóa khóa. Khi local firmware đã clear lock nhưng telemetry đầu tiên mất, firmware REC2 chỉ cho gắn ticket owner-issued mới vào trạng thái `DISABLED`/decommissioned hiện hữu; không reset calibration, identity, budget hay mở van. Web yêu cầu xác nhận vật lý lần nữa và chỉ mở lưu cấu hình sau MQTT evidence `lock_recovery_ack`.
