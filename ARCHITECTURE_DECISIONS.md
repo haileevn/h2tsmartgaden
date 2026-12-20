@@ -144,3 +144,7 @@ Hoàn tất được tách khỏi publish: sau `USB_CONFIRMED`, worker xóa reta
 ## ADR — Hiển thị công cụ theo quyền và phản hồi giao diện (2026-12-20)
 
 Dashboard không hiển thị link USB/firmware cho phiên chưa xác thực. `/setup` đọc `can_configure_devices` từ `/auth/me`: OWNER/ADMIN tenant hoặc SUPER_ADMIN/PLATFORM_ADMIN mới render công cụ; người khác chỉ thấy card yêu cầu quyền. `/flash` vẫn dùng `require_flash` vì FlashAccessGrant là quyền được cấp riêng; `/firmware` vẫn platform-admin-only. Các thao tác dùng card/icon và Toast portal có nút đóng, aria-live, tự đóng có thể dừng khi người dùng hover/focus. Menu mobile có backdrop, nút đóng và Escape.
+
+## ADR — USB timeout phải fail closed và dừng polling (2026-12-20)
+
+Status polling trên Web Serial không được giữ `connection.current` sau timeout. Khi RPC status, calibration hoặc config báo timeout/mất cổng, UI đóng reader/writer, xóa status/ADC cũ, dừng timer polling và chỉ hiển thị một toast. Người dùng phải chọn lại cổng để tạo phiên mới; dữ liệu từ lần đọc trước không được dùng làm bằng chứng cho thao tác tiếp theo.

@@ -235,3 +235,7 @@ Gói cuối: C3 `46541162f3d38cd1`, ESP32 `ce80a63615f48a97`, S2 `b2e780be504830
 Dashboard đã gom chức năng thành card có icon; menu mobile có lớp nền, nút đóng, đóng bằng Escape và bố cục một cột. `/setup` chỉ render công cụ sau khi phiên đăng nhập có quyền OWNER/ADMIN tenant hoặc quản trị nền tảng; tài khoản khác nhận card hướng dẫn quyền. Link flash tiếp tục tuân thủ FlashAccessGrant và Firmware Studio chỉ platform admin. Toast dùng portal, có icon đóng, aria-live, tự đóng có thể dừng khi hover/focus và dùng chung cho tài khoản, quyền flash, dashboard.
 
 Đã chạy 105 Pytest, 80 Vitest, TypeScript, Next production build, Ruff, `git diff --check` và 5 Playwright E2E UI với API mô phỏng; chưa HARDWARE_VERIFIED.
+
+## USB timeout và polling — 2026-12-20
+
+Trang `/setup` dừng polling status sau một timeout hoặc mất USB, đóng phiên Serial lỗi, xóa status/ADC cũ và chỉ hiện một toast. Nút **Chọn cổng USB** tạo phiên mới và reset cờ lỗi; lỗi không còn lặp mỗi 3 giây khi ESP32 đã rút hoặc không trả lời.

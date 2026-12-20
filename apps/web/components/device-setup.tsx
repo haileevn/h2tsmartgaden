@@ -13,7 +13,7 @@ async function api(path:string,body?:unknown,tenant?:string){
  const data=await response.json();if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Không xử lý được yêu cầu');return data;
 }
 export default function DeviceSetup({studio=false}:{studio?:boolean}){
- const connection=useRef<SetupDevice|null>(null),busyRef=useRef(false);
+ const connection=useRef<SetupDevice|null>(null),busyRef=useRef(false),pollErrorShown=useRef(false);
  const [studioAllowed,setStudioAllowed]=useState(false),[deviceAdmin,setDeviceAdmin]=useState(false),[accessChecked,setAccessChecked]=useState(false),[openNetwork,setOpenNetwork]=useState(false),[keepPassword,setKeepPassword]=useState(false);
  const lastWifi=useRef('');
  const [status,setStatus]=useState<DeviceStatus|null>(null),[tenants,setTenants]=useState<Tenant[]>([]),[tenant,setTenant]=useState(''),[allowed,setAllowed]=useState(false),[auth,setAuth]=useState(false),[supported,setSupported]=useState(false),[busy,setBusy]=useState(false),[networks,setNetworks]=useState<{ssid:string;rssi:number}[]>([]),[ticket,setTicket]=useState(''),[expires,setExpires]=useState(0),[seconds,setSeconds]=useState(Date.now()),[toast,setToast]=useState<{message:string;tone:ToastTone}|null>(null);
@@ -24,15 +24,24 @@ export default function DeviceSetup({studio=false}:{studio?:boolean}){
   api('/auth/me').then((data:{can_configure_devices?:boolean})=>setDeviceAdmin(Boolean(data.can_configure_devices))).catch(()=>setDeviceAdmin(false)).finally(()=>setAccessChecked(true));
   api('/firmware/access').then((data:{can_manage?:boolean})=>{setAllowed(true);setStudioAllowed(Boolean(data.can_manage));}).catch(()=>{});
   const timer=setInterval(()=>setSeconds(Date.now()),1000);
-  const poll=setInterval(()=>{if(connection.current&&!busyRef.current)connection.current.request<DeviceStatus>('status').then(setStatus).catch(e=>setToast({message:e.message,tone:"error"}));},3000);
+  const poll=setInterval(()=>{
+   const active=connection.current;
+   if(!active||busyRef.current||pollErrorShown.current)return;
+   active.request<DeviceStatus>('status').then(setStatus).catch(async e=>{
+    if(connection.current!==active||pollErrorShown.current)return;
+    pollErrorShown.current=true;connection.current=null;setStatus(null);
+    await active.close().catch(()=>{});
+    setToast({message:(e as Error).message,tone:"error"});
+   });
+  },3000);
   return()=>{clearInterval(timer);clearInterval(poll);void connection.current?.close().catch(()=>{});};
  },[]);
  useEffect(()=>{if(!status?.wifi_change||status.wifi_change===lastWifi.current)return;lastWifi.current=status.wifi_change;if(status.wifi_change==='CONNECTED'||status.wifi_change==='FAILED')setToast({message:status.wifi_message||'Đã cập nhật kết nối',tone:status.wifi_change==='CONNECTED'?'success':'error'});},[status]);
- async function work(fn:()=>Promise<void>){busyRef.current=true;setBusy(true);setToast(null);try{await fn();}catch(e){setToast({message:(e as Error).message,tone:"error"});}finally{busyRef.current=false;setBusy(false);}}
+ async function work(fn:()=>Promise<void>){busyRef.current=true;setBusy(true);setToast(null);try{await fn();}catch(e){const error=e as Error;setToast({message:error.message,tone:"error"});if(/ESP32 chưa trả lời|Mất kết nối USB|Không gửi được dữ liệu/.test(error.message)){const active=connection.current;connection.current=null;setStatus(null);pollErrorShown.current=true;await active?.close().catch(()=>{});}}finally{busyRef.current=false;setBusy(false);}}
  async function choose(){
   // Invoke the chooser synchronously within the click gesture.
   const chooser=navigator.serial.requestPort();
-  await work(async()=>{const port=await chooser;await connection.current?.close();connection.current=null;setStatus(null);const device=new SetupDevice(port);await device.open();connection.current=device;const data=await device.request<DeviceStatus>('status');setStatus(data);setSsid(data.ssid||'');setLabel(data.label);setIntervalValue(data.telemetry_seconds);setTicket('');setExpires(0);setToast({message:'Đã kết nối firmware. Wi-Fi và mật khẩu chỉ được gửi trực tiếp đến ESP32.',tone:"success"});});
+  await work(async()=>{const port=await chooser;await connection.current?.close();connection.current=null;setStatus(null);pollErrorShown.current=false;const device=new SetupDevice(port);await device.open();connection.current=device;const data=await device.request<DeviceStatus>('status');setStatus(data);setSsid(data.ssid||'');setLabel(data.label);setIntervalValue(data.telemetry_seconds);setTicket('');setExpires(0);setToast({message:'Đã kết nối firmware. Wi-Fi và mật khẩu chỉ được gửi trực tiếp đến ESP32.',tone:"success"});});
  }
  async function register(){await work(async()=>{const proof=await connection.current!.request('factory_identity');await api('/firmware/factory-register',{hardware_id:proof.hardware_id,factory_secret:proof.factory_secret});setToast({message:'Đã đăng ký định danh. Có thể tạo mã ghép vào khu vườn.',tone:"success"});});}
  async function pairing(){await work(async()=>{const data=await api('/provisioning/tickets',{hardware_id:status?.hardware_id||manualHardware},tenant);setTicket(data.pairing_token);setExpires(Date.now()+data.expires_in*1000);setToast({message:'Mã ghép đã ràng buộc thiết bị và không gian đang chọn. Lưu cấu hình trước khi mã hết hạn.',tone:"success"});});}
@@ -73,7 +82,7 @@ export default function DeviceSetup({studio=false}:{studio?:boolean}){
 
  <section className="wifi-reconnect"><div><p className="setup-eyebrow">ĐỔI MẠNG CHO BOX · KHÔNG CẦN NẠP LẠI</p><h2>Đổi Wi-Fi bằng điện thoại.</h2><p>Mang box sang nhà mới hoặc đổi modem? Giữ nguyên box, tài khoản và lịch sử cây.</p></div><ol><li><b>1</b><div><strong>Giữ nút Setup 3 giây</strong><p>Box mở Wi-Fi H2T-Setup-XXXXXX trong 10 phút. Van được dừng trong lúc cài đặt.</p></div></li><li><b>2</b><div><strong>Kết nối Wi-Fi của box</strong><p>Dùng mật khẩu cài đặt trên nhãn/thẻ bàn giao. Chọn giữ kết nối nếu điện thoại báo không có Internet.</p></div></li><li><b>3</b><div><strong>Chọn mạng mới và kết nối</strong><p>Mở <a href="http://192.168.4.1">192.168.4.1</a>, nhập mã cài đặt, chọn Wi-Fi 2.4 GHz và mật khẩu mới. Không cần mã ghép với box đã có chủ.</p></div></li></ol><details><summary>Nút Setup ở đâu? Không còn thẻ mật khẩu?</summary><p>C3 Super Mini: nút rời GPIO4 · ESP32 WROOM: GPIO27 · S2/S3: GPIO17. Nút BOOT dùng nạp firmware có thể là nút khác. Nếu chưa có nút rời đúng chân, dùng USB và nhờ người lắp đặt hoàn thiện nút trên box.</p><p>Mất thẻ mật khẩu: kết nối USB ở phần dưới, giữ Setup để mở cửa sổ rồi xem mật khẩu cài đặt. Không cần reset hay xóa thiết bị.</p></details><p className="wifi-reassurance">Firmware mới thử mạng 30 giây trước khi lưu. Sai mật khẩu? Box giữ cấu hình cũ để bạn thử lại.</p></section>
  <div className="setup-grid"><div>
- <section className="setup-card"><h2><Usb size={22}/> 1. Kết nối ESP32</h2><p>Dùng Chrome hoặc Edge trên máy tính. Board cần firmware H2T có dashboard Wi-Fi.</p><button onClick={choose} disabled={!supported||!auth||busy}>Chọn cổng USB</button>{status&&<button className="secondary" disabled={busy} onClick={()=>work(async()=>{await connection.current?.close();connection.current=null;setStatus(null);setTicket('');setExpires(0);})}>Đóng cổng</button>}
+ <section className="setup-card"><h2><Usb size={22}/> 1. Kết nối ESP32</h2><p>Dùng Chrome hoặc Edge trên máy tính. Board cần firmware H2T có dashboard Wi-Fi.</p><button onClick={choose} disabled={!supported||!auth||busy}>Chọn cổng USB</button>{status&&<button className="secondary" disabled={busy} onClick={()=>work(async()=>{await connection.current?.close();connection.current=null;setStatus(null);pollErrorShown.current=false;setTicket('');setExpires(0);})}>Đóng cổng</button>}
  {!supported&&<p>Trình duyệt chưa hỗ trợ Web Serial. Dùng Chrome/Edge hoặc Wi-Fi cục bộ của ESP32.</p>}
  <small>Thiết bị chưa ghép mở cài đặt 10 phút khi bật nguồn. Để mở lại, giữ nút cài đặt trên GPIO theo profile trên trang nạp (thiết bị đang nối: {status?.setup_pin??"chưa xác định"}) trong 3 giây. Nút BOOT có thể khác chân này.</small></section>
  {status?.emergency_locked&&<section className="setup-card"><h2>Không gian phục hồi khóa</h2><label>Không gian sở hữu thiết bị<select value={tenant} disabled={busy} onChange={e=>setTenant(e.target.value)}>{tenants.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</select></label><p>Phục hồi cần quyền chủ sở hữu hoặc quản trị của đúng không gian.</p></section>}
