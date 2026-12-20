@@ -83,16 +83,21 @@ export async function writeFirmware(
   if(device.chip!==manifest.chip||device.loader.chip.IMAGE_CHIP_ID!==manifest.chip_id||device.flashSize!==`${manifest.flash_bytes/1048576}MB`)throw Error("Thiết bị không khớp gói firmware đang chọn. Kết nối lại đúng board trước khi ghi.");
   const table = images.find((f) => f.address === 0x8000);
   if (!table) throw Error("Thiếu bảng phân vùng trong gói nạp.");
-  const existing = await device.loader.readFlash(0x8000, table.data.length);
-  if (
-    existing.length !== table.data.length ||
-    (!replaceLayout &&
-      !existing.every((b) => b === 0xff) &&
-      !existing.every((b, i) => b === table.data[i]))
-  )
-    throw Error(
-      "Bảng phân vùng hiện tại khác profile H2T. Đã dừng trước khi ghi để bảo vệ cấu hình. Nếu muốn cài mới, hãy chọn xác nhận thay bảng phân vùng trên trang rồi kết nối lại.",
-    );
+  if (!replaceLayout) {
+    // Normal updates read the existing layout before touching flash. Some
+    // native USB boards/old stubs do not answer ESP_READ_FLASH even though
+    // writeFlash works; the explicit fresh-install checkbox is the reviewed
+    // escape hatch for that case and intentionally skips this read.
+    const existing = await device.loader.readFlash(0x8000, table.data.length);
+    if (
+      existing.length !== table.data.length ||
+      (!existing.every((b) => b === 0xff) &&
+        !existing.every((b, i) => b === table.data[i]))
+    )
+      throw Error(
+        "Bảng phân vùng hiện tại khác profile H2T. Đã dừng trước khi ghi để bảo vệ cấu hình. Nếu muốn cài mới, hãy chọn xác nhận thay bảng phân vùng trên trang rồi kết nối lại.",
+      );
+  }
   const total = images.reduce((sum, file) => sum + file.data.length, 0);
   const amounts = images.map(() => 0);
   await device.loader.writeFlash({

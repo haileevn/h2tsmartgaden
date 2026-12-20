@@ -193,3 +193,5 @@ Bảng `Bảng kết nối chân linh kiện` được đưa lên ngay trước 
 Trang setup hiển thị chẩn đoán MQTT host/port, mã trạng thái, đồng bộ giờ và lý do mất kết nối. `sg.h2t.dev:443` đã reachable trong lần kiểm tra; TCP `8883` timeout từ môi trường kiểm tra, nên thiết bị có thể có Wi-Fi/IP nhưng vẫn Offline nếu firewall/DNS/broker Coolify chưa thông.
 
 Kiểm chứng: 84 Pytest, 56 Vitest, TypeScript, Ruff, native display/sensor tests, bốn PlatformIO target và 7 Playwright setup/studio/calibration tests. Chưa `HARDWARE_VERIFIED`, chưa flash board thật và chưa đo ADC/radio/MQTT trên thiết bị người dùng.
+
+Sau khi người dùng thử nạp C3, log cho thấy esptool stub chạy được, SHA-256 tải đủ, nhưng `readFlash(0x8000)` timeout 100 giây trước khi ghi. Đã sửa Web Serial: lựa chọn **Cài mới nếu bảng phân vùng khác** bỏ qua lệnh đọc layout không phản hồi và ghi gói H2T có xác nhận; cập nhật bình thường vẫn đọc/so layout trước khi ghi. Chưa coi lần nạp đó là thành công.

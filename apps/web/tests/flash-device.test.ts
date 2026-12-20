@@ -153,6 +153,7 @@ describe("Ghi và xác minh", () => {
   it("chỉ thay layout khác khi người dùng đã chọn cài mới", async () => {
     mocks.loader.readFlash.mockResolvedValue(new Uint8Array([0, 1, 2, 3]));
     await writeFirmware(device, manifest, images, () => {}, true);
+    expect(mocks.loader.readFlash).not.toHaveBeenCalled();
     expect(mocks.loader.writeFlash).toHaveBeenCalledTimes(1);
     expect(mocks.loader.writeFlash.mock.calls[0][0].eraseAll).toBe(false);
   });
