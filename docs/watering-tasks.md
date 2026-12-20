@@ -1,6 +1,6 @@
 # Công việc chăm sóc
 
-Task được tạo khi SEMI_AUTO phát hiện thiếu ẩm. Task không được tự đóng vì command publish hoặc ACK. Fresh moisture phục hồi tới 60 mới là bằng chứng đóng task trong vertical slice.
+Task được tạo khi SEMI_AUTO phát hiện thiếu ẩm. Task không được tự đóng vì command publish hoặc ACK. Fresh moisture phục hồi tới `target_moisture` đã báo (mặc định 60 khi firmware chưa hỗ trợ reported config) mới là bằng chứng đóng task.
 
 ```mermaid
 stateDiagram-v2

@@ -1,6 +1,6 @@
 import time
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field, model_validator
+from pydantic import Field
 from sqlalchemy import select
 from .db import transaction, scope
 from .main import Input, context, own, serialize, write
@@ -15,48 +15,14 @@ from .models import (
     IrrigationRule,
     Command,
 )
-from .service import audit
+from .service import audit, device_rule
+from .irrigation_config import RuleInput
 
 router = APIRouter(prefix="/api/v1")
 
 
 class SnoozeInput(Input):
     minutes: int = Field(ge=1, le=1440)
-
-
-class RuleInput(Input):
-    irrigation_mode: str = Field(
-        default="DISABLED", pattern="^(AUTO|SEMI_AUTO|MANUAL|SCHEDULED|DISABLED)$"
-    )
-    start_threshold: float = Field(default=30, ge=0, le=100)
-    target_moisture: float = Field(default=60, ge=0, le=100)
-    target_delta: float = Field(default=20, gt=0, le=100)
-    stop_mode: str = Field(
-        default="COMBINED",
-        pattern="^(ABSOLUTE_TARGET|RELATIVE_DELTA|FIXED_DURATION|COMBINED)$",
-    )
-    pulse_seconds: int = Field(default=30, ge=1, le=30)
-    soak_seconds: int = Field(default=120, ge=1, le=3600)
-    max_cycles: int = Field(default=10, ge=1, le=10)
-    max_valve_on_seconds: int = Field(default=300, ge=1, le=300)
-    max_session_seconds: int = Field(default=1800, ge=1, le=1800)
-    max_daily_valve_on_seconds: int = Field(default=600, ge=1, le=900)
-    cooldown_seconds: int = Field(default=3600, ge=1, le=86400)
-    sensor_stale_timeout: int = Field(default=15, ge=1, le=120)
-    minimum_moisture_improvement: float = Field(default=1, ge=0, le=100)
-    offline_auto_enabled: bool = False
-
-    @model_validator(mode="after")
-    def safe(self):
-        if self.start_threshold >= self.target_moisture:
-            raise ValueError("Ngưỡng bắt đầu phải thấp hơn mục tiêu")
-        if (
-            self.pulse_seconds > self.max_valve_on_seconds
-            or self.max_valve_on_seconds > self.max_daily_valve_on_seconds
-            or self.pulse_seconds > self.max_session_seconds
-        ):
-            raise ValueError("Giới hạn thời gian không hợp lệ")
-        return self
 
 
 @router.post("/watering-approvals/{id}/reject")
@@ -117,7 +83,8 @@ def manual_watered(id: str, ctx=Depends(context)):
                 device_id=task.device_id,
                 reported_by=ctx[1],
                 reported_at=time.time(),
-                verify_after=time.time() + 120,
+                verify_after=time.time()
+                + device_rule(own(db, Device, task.device_id, ctx[0]))["soak_seconds"],
             )
         )
         audit(db, ctx[0], ctx[1], "task.manual_watered", task_id=id)
@@ -145,7 +112,10 @@ def verify_task(id: str, ctx=Depends(context)):
             or device.sensor_quality != "VALID"
         ):
             task.status = "PENDING_VERIFICATION"
-        elif device.moisture is not None and device.moisture >= 60:
+        elif (
+            device.moisture is not None
+            and device.moisture >= device_rule(device)["target_moisture"]
+        ):
             task.status = "RESOLVED"
             evidence.status = "VERIFIED"
         else:
@@ -301,7 +271,7 @@ def water(id: str, ctx=Depends(context)):
             or time.time() - device.last_seen > 90
             or device.sensor_quality != "VALID"
             or device.moisture is None
-            or device.moisture >= 30
+            or device.moisture >= device_rule(device)["start_threshold"]
         ):
             raise HTTPException(
                 409, "Thiết bị offline, cảm biến không hợp lệ hoặc đất đủ ẩm"
@@ -325,7 +295,7 @@ def water(id: str, ctx=Depends(context)):
             expires=time.time() + 30,
             payload={
                 "max_seconds": 10,
-                "target": 60,
+                "target": device_rule(device)["target_moisture"],
                 "assignment_snapshot": {"plant_id": id},
                 "moisture_before": device.moisture,
             },

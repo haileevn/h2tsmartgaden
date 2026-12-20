@@ -3,8 +3,13 @@ from sqlalchemy import select
 from fastapi import HTTPException
 from .models import Notification, TaskEvidence
 from .models import Device, Approval, Task, Command, Telemetry, IrrigationSession, Audit
+from .irrigation_config import RuleInput
 
 ACTIVE = ("SNOOZED", "PENDING", "DISPATCHED", "ACKNOWLEDGED", "EXECUTING")
+
+
+def device_rule(device):
+    return RuleInput.model_validate(device.irrigation_config or {}).model_dump()
 
 
 def audit(db, tenant, actor, action, **detail):
@@ -30,7 +35,10 @@ def precheck(device):
         or device.sensor_quality != "VALID"
     ):
         raise HTTPException(409, "Thiết bị offline hoặc cảm biến không hợp lệ")
-    if device.moisture is None or device.moisture >= 30:
+    if (
+        device.moisture is None
+        or device.moisture >= device_rule(device)["start_threshold"]
+    ):
         raise HTTPException(409, "Đất không còn thiếu ẩm")
 
 
@@ -84,6 +92,12 @@ def ingest(db, device_id, payload):
     for field in ("mode", "calibrated", "commissioned"):
         if payload.get(field) is not None:
             setattr(device, field, payload[field])
+    if payload.get("irrigation_config") is not None:
+        reported = RuleInput.model_validate(payload["irrigation_config"]).model_dump()
+        if reported["irrigation_mode"] != device.mode:
+            raise ValueError("Reported mode/config mismatch")
+        device.irrigation_config = reported
+    rule = device_rule(device)
     # A device cannot clear a platform emergency lock by reporting false.
     if payload.get("emergency_locked") is True:
         device.locked = True
@@ -102,11 +116,11 @@ def ingest(db, device_id, payload):
             approval.status = "EXPIRED"
         elif (
             moisture is not None
-            and moisture >= 30
+            and moisture >= rule["start_threshold"]
             and approval.status in ("PENDING", "SNOOZED")
         ):
             approval.status = "CANCELLED"
-    if moisture is not None and moisture >= 60:
+    if moisture is not None and moisture >= rule["target_moisture"]:
         for task in db.scalars(
             select(Task).where(
                 Task.tenant_id == device.tenant_id,
@@ -132,7 +146,7 @@ def ingest(db, device_id, payload):
                 evidence.status = "VERIFIED"
     if (
         moisture is not None
-        and moisture < 30
+        and moisture < rule["start_threshold"]
         and device.mode == "SEMI_AUTO"
         and not device.locked
         and device.calibrated

@@ -30,7 +30,7 @@ public:
 h2t::Engine* engine=nullptr;
 h2t::Config config;
 QueueHandle_t incoming, outgoing;
-struct Message {char payload[1024];};
+struct Message {char payload[1536];};
 String deviceId,bootId; uint32_t sequence=0,lastSample=0,lastPublish=0;float moisture=0;int rawAdc=-1;bool sensorValid=false;
 WiFiClientSecure tls;
 PubSubClient mqtt(tls);
@@ -47,12 +47,18 @@ h2t::DeviceButton physicalButton;
 h2t::ConnectionBlink statusBlink;
 
 void loadCalibration(){
- JsonDocument doc;bool hasDocument=prefs.isKey("calibration");
+ config=h2t::Config{};JsonDocument doc;bool hasDocument=prefs.isKey("calibration");
  bool parsed=hasDocument&&!deserializeJson(doc,prefs.getString("calibration"));
  soilCalibration=hasDocument?h2t::SoilCalibration{parsed?doc["dry_adc"]|0:0,parsed?doc["wet_adc"]|0:0}:h2t::SoilCalibration{prefs.getInt("dry_adc",0),prefs.getInt("wet_adc",0)};
  config.calibrated=soilCalibration.valid(hardware.adcMaximum)&&(!hasDocument||(parsed&&doc["schema_version"]==1));
  config.commissioned=config.calibrated&&(hasDocument?(doc["commissioned"]|false):prefs.getBool("commissioned",false));
  config.offlineAuto=config.commissioned&&(hasDocument?(doc["offline_auto_enabled"]|false):prefs.getBool("offline_auto",false));
+ if(hasDocument&&parsed&&!doc["watering_config"].isNull()){
+  h2t::Config stored;
+  if(!h2t::readWateringConfig(doc["watering_config"],stored)){config=h2t::Config{};return;}
+  stored.calibrated=config.calibrated;stored.commissioned=config.commissioned;
+  config=stored;
+ }
  String mode=hasDocument?String(doc["mode"]|"DISABLED"):prefs.getString("mode","DISABLED");
  if(!config.commissioned)mode="DISABLED";
  config.mode=mode=="AUTO"?h2t::Mode::Auto:mode=="SEMI_AUTO"?h2t::Mode::SemiAuto:mode=="MANUAL"?h2t::Mode::Manual:mode=="SCHEDULED"?h2t::Mode::Scheduled:h2t::Mode::Disabled;
@@ -91,7 +97,7 @@ void displayTask(void*){
 
 void queueJson(JsonDocument& doc){
  if(!doc["event_id"].is<const char*>())doc["event_id"]=bootId+"-e"+String(++eventSequence);
- Message m={};serializeJson(doc,m.payload,sizeof(m.payload));
+ Message m={};if(measureJson(doc)>=sizeof(m.payload)){++journalDrops;return;}serializeJson(doc,m.payload,sizeof(m.payload));
  if(xQueueSend(outgoing,&m,0)!=pdTRUE)++journalDrops;
 }
 void acknowledge(const char* id,const char* status){JsonDocument doc;doc["command_id"]=id;doc["status"]=status;doc["moisture_after"]=moisture;doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;queueJson(doc);}
@@ -113,10 +119,10 @@ void networkTask(void*){
   int port=error?prefs.getUInt("mqtt_port",8883):cloud["mqtt_port"]|8883;
   mqtt.setServer(host.c_str(),port);onboarding.mqttEndpoint(host,port);
  };
- loadCloud();mqtt.setBufferSize(1400);mqtt.setSocketTimeout(2);
+ loadCloud();mqtt.setBufferSize(2048);mqtt.setSocketTimeout(2);
  onboarding.journalReady.store(journal.begin());
  mqtt.setCallback([](char* topic,byte* payload,unsigned length){
-  if(length>=1024)return;
+  if(length>=sizeof(Message::payload))return;
   if(String(topic).endsWith("/sync/ack")){JsonDocument doc;if(!deserializeJson(doc,payload,length))journal.acknowledge(doc["event_id"]|"");return;}
   Message m={};memcpy(m.payload,payload,length);xQueueSend(incoming,&m,0);
  });
@@ -213,7 +219,7 @@ void loop(){
  wasSetup=inSetup;
  if(uint32_t(now-lastSample)>=1000){
   lastSample=now;rawAdc=analogRead(hardware.soilAdc);sensorValid=config.calibrated&&soilCalibration.rawValid(rawAdc,hardware.adcMaximum);moisture=sensorValid?soilCalibration.percent(rawAdc):0;engine->sample(moisture,sensorValid,now);
-  h2t::SensorSnapshot sample;sample.sampledAt=now;sample.raw=rawAdc;sample.moisture=moisture;sample.valid=sensorValid;sample.calibrated=config.calibrated;sample.commissioned=config.commissioned;sample.dry=soilCalibration.dry;sample.wet=soilCalibration.wet;sample.locked=engine->state()==h2t::State::Locked;snprintf(sample.mode,sizeof(sample.mode),"%s",h2t::displayMode(config.mode));xQueueOverwrite(sensorSnapshotQueue,&sample);
+  h2t::SensorSnapshot sample;sample.sampledAt=now;sample.raw=rawAdc;sample.moisture=moisture;sample.valid=sensorValid;sample.calibrated=config.calibrated;sample.commissioned=config.commissioned;sample.dry=soilCalibration.dry;sample.wet=soilCalibration.wet;sample.locked=engine->state()==h2t::State::Locked;sample.startThreshold=config.start;sample.targetMoisture=config.target;sample.targetDelta=config.delta;sample.minimumImprovement=config.minimumImprovement;sample.pulseMs=config.pulseMs;sample.soakMs=config.soakMs;sample.maxOnMs=config.maxOnMs;sample.maxSessionMs=config.maxSessionMs;sample.dailyBudgetMs=config.dailyBudgetMs;sample.cooldownMs=config.cooldownMs;sample.staleMs=config.staleMs;sample.maxCycles=config.maxCycles;sample.offlineAuto=config.offlineAuto;sample.stopMode=uint8_t(config.stopMode);snprintf(sample.mode,sizeof(sample.mode),"%s",h2t::displayMode(config.mode));xQueueOverwrite(sensorSnapshotQueue,&sample);
  }
  Message m;
  if(xQueueReceive(incoming,&m,0)==pdTRUE){
@@ -225,9 +231,9 @@ void loop(){
    else if(kind=="STOP_WATERING"){engine->stop(now);acknowledge(id.c_str(),"COMPLETED");}
    else if(kind=="APPROVE_WATERING"||kind=="WATER_NOW"){
     time_t clock=time(nullptr);
-    if(id.isEmpty()||clock<1700000000||doc["expires"].as<double>()<clock||id.length()>36){acknowledge(id.c_str(),"REJECTED");}
+    if(inSetup||id.isEmpty()||clock<1700000000||!doc["expires"].is<double>()||doc["expires"].as<double>()<clock||id.length()>36||!doc["max_seconds"].is<int>()||doc["max_seconds"].as<int>()<1||doc["max_seconds"].as<int>()>300){acknowledge(id.c_str(),"REJECTED");}
     else if(reserveCommand(id,doc["expires"].as<double>(),clock)<0){acknowledge(id.c_str(),"REJECTED");}
-    else if(engine->start(now,kind=="APPROVE_WATERING",kind=="WATER_NOW")){activeCommand=id;acknowledge(id.c_str(),"ACKNOWLEDGED");acknowledge(id.c_str(),"EXECUTING");}
+    else if(engine->start(now,kind=="APPROVE_WATERING",kind=="WATER_NOW",false,false,uint32_t(doc["max_seconds"].as<int>())*1000)){activeCommand=id;acknowledge(id.c_str(),"ACKNOWLEDGED");acknowledge(id.c_str(),"EXECUTING");}
     else acknowledge(id.c_str(),"REJECTED");
    }
   }
@@ -237,11 +243,11 @@ void loop(){
   if(previous==0)prefs.putUInt("budget_day",day);
   else if(day>previous&&engine->newDay(true))prefs.putUInt("budget_day",day);
  }
- engine->tick(now,WiFi.status()==WL_CONNECTED);
+ engine->tick(now,onboarding.mqttConnected.load());
  if(hardware.statusLed>=0){auto indicator=onboarding.indicatorSnapshot(WiFi.status()==WL_CONNECTED);digitalWrite(hardware.statusLed,statusBlink.level(indicator,now)?HIGH:LOW);}
  queueDisplay(now);
  if(!activeCommand.isEmpty()&&(engine->state()==h2t::State::Completed||engine->state()==h2t::State::Fault||engine->state()==h2t::State::Locked||engine->state()==h2t::State::Stopped)){acknowledge(activeCommand.c_str(),engine->state()==h2t::State::Completed?"COMPLETED":"FAILED");for(int i=0;i<32;++i)if(ledger[i].id==activeCommand){ledger[i].status=engine->state()==h2t::State::Completed?"COMPLETED":"FAILED";saveLedger(i);}
  activeCommand="";}
- if(onboarding.publishNow.exchange(false)||uint32_t(now-lastPublish)>=onboarding.telemetrySeconds.load()*1000){lastPublish=now;JsonDocument doc;doc["schema_version"]=1;doc["event_id"]=bootId+"-"+String(++sequence);doc["boot_id"]=bootId;doc["sequence"]=sequence;time_t clock=time(nullptr);doc["timestamp"]=clock>1700000000?clock:0;doc["timestamp_quality"]=clock>1700000000?"SYNCED":"UNKNOWN";if(sensorValid)doc["moisture_percent"]=moisture;else doc["moisture_percent"]=nullptr;if(rawAdc>=0)doc["raw_adc"]=rawAdc;doc["sample_age_ms"]=uint32_t(now-lastSample);doc["calibrated"]=config.calibrated;doc["commissioned"]=config.commissioned;doc["mode"]=h2t::displayMode(config.mode);doc["emergency_locked"]=engine->state()==h2t::State::Locked;doc["sensor_quality"]=sensorValid?"VALID":"INVALID";doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;queueJson(doc);}
+ if(onboarding.publishNow.exchange(false)||uint32_t(now-lastPublish)>=onboarding.telemetrySeconds.load()*1000){lastPublish=now;JsonDocument doc;doc["schema_version"]=1;doc["event_id"]=bootId+"-"+String(++sequence);doc["boot_id"]=bootId;doc["sequence"]=sequence;time_t clock=time(nullptr);doc["timestamp"]=clock>1700000000?clock:0;doc["timestamp_quality"]=clock>1700000000?"SYNCED":"UNKNOWN";if(sensorValid)doc["moisture_percent"]=moisture;else doc["moisture_percent"]=nullptr;if(rawAdc>=0)doc["raw_adc"]=rawAdc;doc["sample_age_ms"]=uint32_t(now-lastSample);doc["calibrated"]=config.calibrated;doc["commissioned"]=config.commissioned;doc["mode"]=h2t::displayMode(config.mode);doc["emergency_locked"]=engine->state()==h2t::State::Locked;doc["sensor_quality"]=sensorValid?"VALID":"INVALID";doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;h2t::writeWateringConfig(doc["irrigation_config"].to<JsonObject>(),config);queueJson(doc);}
  delay(1);
 }

@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useState} from 'react';
 import type {DeviceStatus} from '../lib/setup-device';
+import WateringConfig from './watering-config';
 
 export function validCalibration(dry:number|null,wet:number|null){
  return dry!==null&&wet!==null&&Number.isInteger(dry)&&Number.isInteger(wet)&&dry>0&&wet>0&&dry<4095&&wet<4095&&Math.abs(dry-wet)>=100;
@@ -35,9 +36,10 @@ export default function SensorCalibration({status,busy,request,run,onStatus}:Pro
  <ol><li>Ngắt nguồn van. Giữ Setup 3 giây để mở cấu hình.</li><li>Để phần đầu dò trong môi trường khô tham chiếu, chờ ADC ổn định rồi lấy mốc khô.</li><li>Đặt phần đầu dò trong đất ướt tham chiếu, chờ ADC ổn định rồi lấy mốc ướt. Giữ phần mạch điện và đầu nối khô.</li><li>Giữ nút Setup trong lúc nhấn Lưu hiệu chuẩn.</li></ol>
  <div className="sensor-captures"><div><button className="secondary" disabled={busy||!status.setup_active} onClick={()=>capture('dry')}>Lấy mốc khô</button><p>Mốc khô: <strong>{dry??'chưa đo'}</strong></p></div><div><button className="secondary" disabled={busy||!status.setup_active} onClick={()=>capture('wet')}>Lấy mốc ướt</button><p>Mốc ướt: <strong>{wet??'chưa đo'}</strong></p></div></div>
  {dry!==null&&wet!==null&&!validCalibration(dry,wet)&&<p role="alert">Hai mốc quá gần nhau hoặc ngoài dải. Kiểm tra cảm biến và đo lại; không dùng giá trị phỏng đoán.</p>}
- <label className="wifi-checkbox"><input type="checkbox" checked={safe} onChange={e=>setSafe(e.target.checked)}/> Tôi đã ngắt nguồn van và xác nhận hai mốc đo thực tế.</label>
+ <label className="wifi-checkbox"><input type="checkbox" checked={safe} onChange={e=>setSafe(e.target.checked)}/> Tôi đã ngắt nguồn van và xác nhận hiệu chuẩn từ số đo thực tế.</label>
  <button disabled={busy||!status.setup_active||!safe||!validCalibration(dry,wet)} onClick={save}>Lưu hiệu chuẩn vào ESP32</button>
  {saved&&<p role="status">ESP32 đã xác nhận lưu. Số đo cập nhật trong vài giây, giữ DISABLED và chưa commissioning.</p>}
+ <WateringConfig status={status} safe={safe} busy={busy} request={request} run={run} onStatus={onStatus}/>
  </>}
  <small>Hiệu chuẩn qua USB hoạt động khi MQTT mất kết nối. Chỉ số 0–100% là tương đối theo hai mốc, không phải hàm lượng nước tuyệt đối. Lưu hiệu chuẩn giữ khóa an toàn và ngân sách tưới; không mở van.</small></section>;
 }

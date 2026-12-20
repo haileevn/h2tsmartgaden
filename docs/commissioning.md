@@ -12,4 +12,10 @@ Các mục dưới đây đều chưa HARDWARE_VERIFIED.
 8. Theo dõi một chậu thật, chỉnh pulse/soak/ngưỡng theo cây.
 9. Chỉ bật tưới không người giám sát sau khi các kiểm tra thực tế và bảo vệ điện/nước được xác nhận.
 
+## Cấu hình H2T qua USB
+
+Sau khi hiệu chuẩn, mở `/setup#watering`, giữ nút Setup và giữ nguồn van 12VDC ngắt. Chọn `DISABLED` để chỉ đo, `MANUAL` để dùng lệnh Tưới ngay, `SEMI_AUTO` để chờ duyệt hoặc `AUTO` để chạy tự động sau commissioning. Giá trị thử nghiệm mặc định là bắt đầu dưới 30%, mục tiêu 60%, pulse 30 giây, soak 120 giây; chỉnh theo cây và lưu lượng thực tế. Firmware đóng van trong soak, đo lại ADC rồi mới quyết định pulse tiếp theo.
+
+Với van thường đóng 12VDC và driver MOSFET ZX-517, chưa nối nguồn van khi commissioning. Xác minh chân IN/GND/OUT theo datasheet module, diode cuộn van, pull-down và mass chung trước khi cấp tải. Trạng thái `Van được ra lệnh` không chứng minh van cơ học đã đóng.
+
 Không có phần cứng hoặc model linh kiện trong phiên triển khai. Firmware build không thay thế checklist này.

@@ -34,7 +34,7 @@ NVS namespace `h2t-net` chứa profile Wi-Fi nguyên khối và receipt cloud ng
 
 USB RPC newline JSON: `{id:1, method:"status"}`. Phản hồi có `protocol:"h2t-setup-v1"` và cùng ID; bỏ qua boot log. Các method: `status`, `scan`, `factory_identity` (USB, cửa sổ cài đặt), `configure`. Secret không in vào log thông thường. `factory_identity` trả proof chỉ cho ứng dụng cài đặt đang giữ USB vật lý.
 
-Hiệu chuẩn thủ công bằng RPC `commission` chỉ qua USB, trong cửa sổ cài đặt và phải giữ nút GPIO4. Truyền `dry_adc`, `wet_adc`, `mode`, `offline_auto_enabled`. Kiểm tra rail/chênh lệch ADC là kiểm tra sơ bộ, không thay đo phần cứng; trả `reboot_required`. Không đặt commissioned=true từ dashboard Wi-Fi. Chưa có wizard hiệu chuẩn hoàn chỉnh, không thực hiện commissioning phần cứng trong phiên này.
+Hiệu chuẩn tại `/setup#calibration` dùng RPC `calibrate_sensor`; cấu hình tưới tại `/setup#watering` dùng RPC `configure_watering` với object `config`, dùng lại mốc ADC đã lưu. Cả hai chỉ qua USB, trong cửa sổ Setup và phải giữ nút theo board (C3 GPIO4). Cấu hình tưới trả `reboot_required=true`; cần khởi động lại để áp dụng, giữ nguồn van ngắt tới khi kiểm tra hoàn tất. Không có RPC bật tưới trên dashboard Wi-Fi AP. Xem [commissioning.md](commissioning.md).
 
 ## Kiểm chứng
 

@@ -107,6 +107,7 @@ class Device(Scoped, Base):
     credential_encrypted: Mapped[str] = mapped_column(Text)
     plant_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     mode: Mapped[str] = mapped_column(default="DISABLED")
+    irrigation_config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     commissioned: Mapped[bool] = mapped_column(default=False)
     calibrated: Mapped[bool] = mapped_column(default=False)
     locked: Mapped[bool] = mapped_column(default=False)

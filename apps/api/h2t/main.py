@@ -34,7 +34,7 @@ from .models import (
     uid,
 )
 from .security import hasher, digest, token, encrypt, limit
-from .service import audit, precheck, enforce_addition
+from .service import audit, precheck, enforce_addition, device_rule
 from .models import AccountSettings, Subscription, Plan, DeviceLocation, FactoryIdentity
 
 app = FastAPI(title="H2T Smart Garden IoT", version="5.0.0")
@@ -477,7 +477,7 @@ def approve(id: str, ctx=Depends(context)):
             expires=time.time() + 30,
             payload={
                 "max_seconds": 10,
-                "target": 60,
+                "target": device_rule(device)["target_moisture"],
                 "assignment_snapshot": {"plant_id": device.plant_id},
                 "moisture_before": device.moisture,
             },

@@ -40,7 +40,7 @@ class Engine {
   State state_ = State::BootSafe;
   bool open_ = false, locked_ = false, validSensor_ = false, everCompleted_ = false;
   float moisture_ = 0, before_ = 0;
-  uint32_t sample_ = 0, started_ = 0, phase_ = 0, on_ = 0, reserved_ = 0, ended_ = 0;
+  uint32_t sample_ = 0, started_ = 0, phase_ = 0, on_ = 0, reserved_ = 0, ended_ = 0, sessionMaxOn_ = 0;
   unsigned cycles_ = 0;
   const char* reason_ = "BOOT_SAFE";
   void close() { open_ = false; valve_.command(false); }
@@ -51,8 +51,8 @@ class Engine {
     switch (cfg_.stopMode) {
       case StopMode::AbsoluteTarget: return absolute;
       case StopMode::RelativeDelta: return relative;
-      case StopMode::FixedDuration: return on_ >= cfg_.maxOnMs;
-      case StopMode::Combined: return absolute || relative || on_ >= cfg_.maxOnMs;
+      case StopMode::FixedDuration: return on_ >= sessionMaxOn_;
+      case StopMode::Combined: return absolute || relative || on_ >= sessionMaxOn_;
     }
     return false;
   }
@@ -61,7 +61,7 @@ class Engine {
     if(state == State::Fault) { locked_ = true; storage_.saveLock(true); }
   }
   bool pulse(uint32_t now) {
-    const uint32_t amount = std::min(cfg_.pulseMs, cfg_.maxOnMs - on_);
+    const uint32_t amount = std::min(cfg_.pulseMs, sessionMaxOn_ - on_);
     if (!amount || reserved_ > cfg_.dailyBudgetMs || amount > cfg_.dailyBudgetMs - reserved_) {
       finish(State::Fault, "DAILY_BUDGET", now); return false;
     }
@@ -93,7 +93,7 @@ public:
     locked_ = false; state_ = State::Idle; return true;
   }
   void stop(uint32_t now) { finish(State::Stopped, "STOP_REQUEST", now); }
-  bool start(uint32_t now, bool approved = false, bool manual = false, bool scheduleDue = false, bool trustedTime = false) {
+  bool start(uint32_t now, bool approved = false, bool manual = false, bool scheduleDue = false, bool trustedTime = false, uint32_t commandLimitMs = 0) {
     if (locked_ || cfg_.mode == Mode::EmergencyLocked || cfg_.mode == Mode::Disabled || !cfg_.valid() ||
       !cfg_.calibrated || !cfg_.commissioned || !fresh(now) || moisture_ >= cfg_.start ||
       state_ == State::Watering || state_ == State::Soaking || state_ == State::Fault ||
@@ -101,6 +101,7 @@ public:
     if (cfg_.mode == Mode::SemiAuto && !approved) { state_ = State::WaitingApproval; return false; }
     if (cfg_.mode == Mode::Manual && !manual) return false;
     if (cfg_.mode == Mode::Scheduled && (!scheduleDue || !trustedTime)) return false;
+    sessionMaxOn_ = commandLimitMs ? std::min(cfg_.maxOnMs,commandLimitMs) : cfg_.maxOnMs;
     started_ = now; before_ = moisture_; on_ = 0; cycles_ = 0; reason_ = "RUNNING";
     return pulse(now);
   }
@@ -113,10 +114,10 @@ public:
     if (state_ == State::Watering) {
       if (reached()) { finish(State::Completed, "TARGET_REACHED", now); return; }
       uint32_t duration = uint32_t(now - phase_);
-      uint32_t amount = std::min(cfg_.pulseMs, cfg_.maxOnMs - on_);
+      uint32_t amount = std::min(cfg_.pulseMs, sessionMaxOn_ - on_);
       if (duration >= amount) {
         close(); on_ += amount; phase_ = now;
-        if (on_ >= cfg_.maxOnMs) { finish(State::Completed, "ON_TIME_LIMIT", now); return; }
+        if (on_ >= sessionMaxOn_) { finish(State::Completed, "ON_TIME_LIMIT", now); return; }
         state_ = State::Soaking;
       }
     } else if (state_ == State::Soaking && uint32_t(now - phase_) >= cfg_.soakMs) {

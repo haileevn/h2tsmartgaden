@@ -36,3 +36,4 @@ jobs:
         with: {python-version: '3.12'}
       - run: pip install platformio==6.1.18
       - run: pio run -d firmware/h2t-smart-pot-c3 -e esp32-c3-super-mini -e esp32-devkit-v1 -e esp32-s2-saola -e esp32-s3-devkitc-n8
+      - run: g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/h2t-smart-pot-c3/.pio/libdeps/esp32-c3-super-mini/ArduinoJson/src firmware/native-tests/watering.cpp -o /tmp/h2t-watering && /tmp/h2t-watering

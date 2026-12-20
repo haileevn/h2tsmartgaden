@@ -112,3 +112,9 @@ Checkbox cài mới là xác nhận rõ ràng rằng layout/config cũ có thể
 ## ADR — Tuổi mẫu ADC qua USB
 
 Main loop lấy mẫu ADC mỗi giây và ghi vào queue một phần tử bằng `xQueueOverwrite`. Dispatcher status/calibration lấy snapshot mới nhất bằng callback `xQueuePeek` không chờ ngay khi xử lý yêu cầu; không tiêu thụ queue và không giữ cache cập nhật sau USB tick. Nhờ đó một lần MQTT/TLS chậm không khiến USB trả snapshot cũ trong khi ADC vẫn chạy. ADC vẫn chỉ thuộc main loop, task mạng chỉ nhận POD. Giữ giới hạn 3 giây, reject ADC ngoài 1–4094; lấy mốc raw không yêu cầu đã hiệu chuẩn. Status trả `sample_age_ms`; web phân biệt stale với ngoài dải.
+
+## ADR — Cấu hình tưới qua USB và reported configuration
+
+Ngưỡng và giới hạn vận hành được lưu trực tiếp trên ESP32 qua RPC `configure_watering`, trong cửa sổ Setup và khi giữ nút vật lý. Web gửi một object cấu hình đã validate, firmware validate lại hard caps, ghi atomically cùng mốc hiệu chuẩn và trả `reboot_required`; không mở van trong phiên Setup. `DISABLED` là mặc định; commissioning không xóa emergency lock. Firmware lấy ADC mỗi giây, kết thúc pulse để đóng van, chờ soak và đo lại; local monotonic safety engine giữ stale sensor, cooldown, budget, max session/cycles và reboot safe.
+
+Telemetry gửi `irrigation_config` cùng mode/calibration/commissioning. API chỉ lưu reported config sau schema/range/mode check, giữ tenant scope, sequence/boot replay guard và dùng threshold/target đã báo cho approval/task evidence. Cloud không gửi remote config xuống hardware trong thay đổi này; cấu hình thật chỉ được ghi qua USB vật lý. Van thường đóng 12VDC và module ZX-517 vẫn cần đối chiếu terminal, diode, mass chung và kiểm tra không tải trước khi cấp nguồn.

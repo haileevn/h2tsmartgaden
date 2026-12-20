@@ -1,6 +1,6 @@
 # Tưới bán tự động
 
-Telemetry mới, SYNCED, sensor VALID và moisture dưới 30 tạo một approval active và một task. Threshold hiện tại của vertical slice là 30/60, rule tùy cây đã có API metadata nhưng chưa đồng bộ xuyên thiết bị. Không bật AUTO ngầm.
+Telemetry mới, SYNCED, sensor VALID và moisture dưới `start_threshold` đã báo từ ESP32 tạo một approval active và một task. Thiết bị cũ chưa báo cấu hình dùng giá trị mặc định 30/60. Cấu hình phần cứng thực hiện qua USB tại `/setup#watering`; cloud chỉ lưu reported config, chưa đẩy desired config xuống box. Không bật AUTO ngầm.
 
 ```mermaid
 stateDiagram-v2

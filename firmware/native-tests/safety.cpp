@@ -25,5 +25,10 @@ int main(){
  {Fixture f;f.engine.emergency(1);f.engine.stop(2);auto setup=f.config;setup.mode=h2t::Mode::Disabled;assert(f.engine.configure(setup));assert(f.engine.configure(f.config));f.engine.sample(20,true,2000);assert(!f.engine.start(2000,true,true));assert(f.store.lock&&!f.valve.open);}
  // After the setup window closes, SEMI_AUTO can ask for a fresh approval after cooldown.
  {Fixture f;f.config.mode=h2t::Mode::SemiAuto;f.engine.configure(f.config);f.engine.tick(1);f.engine.stop(2);auto setup=f.config;setup.mode=h2t::Mode::Disabled;f.engine.configure(setup);f.engine.tick(100);assert(!f.valve.open);f.engine.configure(f.config);f.engine.tick(100);assert(f.engine.state()==h2t::State::Stopped);f.engine.sample(20,true,1002);f.engine.tick(1002);assert(f.engine.state()==h2t::State::WaitingApproval&&!f.valve.open);assert(f.engine.start(1003,true));}
- std::cout<<"17 native safety scenarios passed\n";
+ // A remote command may shorten, never extend the local on-time cap.
+ {Fixture f;assert(f.engine.start(1,false,false,false,false,500));f.engine.tick(500);assert(f.valve.open);f.engine.tick(501);assert(!f.valve.open&&f.engine.state()==h2t::State::Completed);assert(f.store.budget==500);}
+ {Fixture f;f.config.maxOnMs=500;f.config.pulseMs=500;assert(f.engine.configure(f.config));assert(f.engine.start(1,false,false,false,false,100000));f.engine.tick(501);assert(!f.valve.open&&f.engine.state()==h2t::State::Completed);}
+ // Shortened caps accumulate across pulses and still require soak/fresh improvement.
+ {Fixture f;assert(f.engine.start(1,false,false,false,false,1500));f.engine.tick(1001);assert(!f.valve.open&&f.engine.state()==h2t::State::Soaking);f.engine.sample(22,true,2001);f.engine.tick(2001);assert(f.valve.open);f.engine.tick(2501);assert(!f.valve.open&&f.engine.state()==h2t::State::Completed);assert(f.store.budget==1500);}
+ std::cout<<"20 native safety scenarios passed\n";
 }

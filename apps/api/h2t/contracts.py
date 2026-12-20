@@ -1,5 +1,6 @@
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
+from .irrigation_config import RuleInput
 
 
 class TelemetryContract(BaseModel):
@@ -21,6 +22,7 @@ class TelemetryContract(BaseModel):
     calibrated: bool | None = None
     commissioned: bool | None = None
     emergency_locked: bool | None = None
+    irrigation_config: RuleInput | None = None
 
 
 class AckContract(BaseModel):

@@ -16,6 +16,7 @@
 #include "../../shared/irrigation_engine.h"
 #include "../../shared/connection_indicator.h"
 #include "../../shared/soil_sensor.h"
+#include "../../shared/watering_config.h"
 
 // Owned by the network task. Only atomic flags are shared with the safety loop.
 class Onboarding {
@@ -63,7 +64,7 @@ class Onboarding {
   // Read the current mailbox at dispatch time, including after slow TLS/MQTT
   // work. Never answer USB from a cache updated only after onboarding.tick().
   h2t::SensorSnapshot sensor;
-  if((method=="status"||method=="calibrate_sensor")&&readSensor) sensor=readSensor();
+  if((method=="status"||method=="calibrate_sensor"||method=="configure_watering"||method=="commission")&&readSensor) sensor=readSensor();
   if(method=="status"){
    res["hardware_id"]=hardwareId;res["server_url"]="https://sg.h2t.dev";
    res["wifi"]=WiFi.status()==WL_CONNECTED?"Đã kết nối":"Chưa kết nối";
@@ -78,10 +79,12 @@ class Onboarding {
    res["wifi_change"]=wifiPhase;res["wifi_message"]=wifiMessage;res["studio_supported"]=true;
    const uint32_t now=millis();
    bool fresh=sensor.fresh(now);
-   res["sensor_supported"]=true;res["raw_adc"]=fresh?sensor.raw:-1;res["sample_fresh"]=fresh;
+   res["watering_supported"]=true;res["sensor_supported"]=true;res["raw_adc"]=fresh?sensor.raw:-1;res["sample_fresh"]=fresh;
    if(sensor.raw>=0)res["sample_age_ms"]=sensor.ageMs(now);
    res["calibrated"]=sensor.calibrated;res["commissioned"]=sensor.commissioned;
    res["mode"]=sensor.mode;res["emergency_locked"]=sensor.locked;
+   res["start_threshold"]=sensor.startThreshold;res["target_moisture"]=sensor.targetMoisture;res["target_delta"]=sensor.targetDelta;res["minimum_moisture_improvement"]=sensor.minimumImprovement;
+   res["pulse_seconds"]=sensor.pulseMs/1000;res["soak_seconds"]=sensor.soakMs/1000;res["max_valve_on_seconds"]=sensor.maxOnMs/1000;res["max_session_seconds"]=sensor.maxSessionMs/1000;res["max_daily_valve_on_seconds"]=sensor.dailyBudgetMs/1000;res["cooldown_seconds"]=sensor.cooldownMs/1000;res["sensor_stale_timeout"]=sensor.staleMs/1000;res["max_cycles"]=sensor.maxCycles;res["offline_auto_enabled"]=sensor.offlineAuto;res["stop_mode"]=sensor.stopMode==0?"ABSOLUTE_TARGET":sensor.stopMode==1?"RELATIVE_DELTA":sensor.stopMode==2?"FIXED_DURATION":"COMBINED";
    if(sensor.calibrated){res["dry_adc"]=sensor.dry;res["wet_adc"]=sensor.wet;}
    if(fresh&&sensor.valid)res["moisture_percent"]=sensor.moisture;else res["moisture_percent"]=nullptr;
    res["clock_synced"]=time(nullptr)>1700000000;res["mqtt_state"]=mqttState.load();
@@ -104,24 +107,25 @@ class Onboarding {
    if(!ok){res["error"]="Không lưu được hiệu chuẩn";return;}
    calibrationChanged.store(true);publishNow.store(true);res["saved"]=true;res["reboot_required"]=false;res["mode"]="DISABLED";res["commissioned"]=false;return;
   }
-  if(method=="commission"&&usb){
-   if(digitalRead(H2T_SETUP_PIN)!=LOW){res["error"]="Giữ nút vật lý GPIO"+String(H2T_SETUP_PIN)+" khi commissioning";return;}
-   int dry=req["dry_adc"]|-1,wet=req["wet_adc"]|-1;
-   String mode=req["mode"]|"DISABLED";
-   if(dry<=0||dry>=4095||wet<=0||wet>=4095||abs(dry-wet)<100||(mode!="DISABLED"&&mode!="MANUAL"&&mode!="SEMI_AUTO"&&mode!="AUTO"&&mode!="SCHEDULED")){res["error"]="Thông số hiệu chuẩn hoặc chế độ không hợp lệ";return;}
+  if(method=="configure_watering"||method=="commission"){
+   if(!usb||digitalRead(H2T_SETUP_PIN)!=LOW){res["error"]="Kết nối USB và giữ nút Setup khi lưu cấu hình tưới";return;}
+   if(calibrationChanged.load()){res["error"]="Đang áp dụng hiệu chuẩn; chờ cập nhật trạng thái rồi thử lại";return;}
+   h2t::Config candidate;
+   if(!h2t::readWateringConfig(req["config"],candidate)){res["error"]="Cấu hình tưới không hợp lệ; kiểm tra ngưỡng và giới hạn thời gian";return;}
+   if(!sensor.calibrated||!sensor.captureValid(millis())||!h2t::SoilCalibration{sensor.dry,sensor.wet}.valid()){res["error"]="Cần lưu hiệu chuẩn và có mẫu ADC hợp lệ mới trước khi cấu hình tưới";return;}
+   if(sensor.locked&&candidate.mode!=h2t::Mode::Disabled){res["error"]="Thiết bị đang khóa an toàn; cấu hình không được xóa khóa";return;}
    Preferences calibration;calibration.begin("h2t",false);
-   // Mark uncommissioned first; interrupted writes cannot enable an incomplete profile.
-   bool ok=calibration.putBool("commissioned",false)>0;
-   ok=ok&&calibration.putInt("dry_adc",dry)>0&&calibration.putInt("wet_adc",wet)>0&&calibration.putString("mode",mode)>0;
-   ok=ok&&calibration.putBool("offline_auto",req["offline_auto_enabled"].as<bool>())>0;
+   // One document commits calibration and operation together. Setup and RAM
+   // remain DISABLED until the user explicitly restarts the device.
+   JsonDocument document;document["schema_version"]=1;document["dry_adc"]=sensor.dry;document["wet_adc"]=sensor.wet;document["mode"]=h2t::wateringMode(candidate.mode);document["commissioned"]=true;document["offline_auto_enabled"]=candidate.offlineAuto;
+   h2t::writeWateringConfig(document["watering_config"].to<JsonObject>(),candidate);
+   bool ok=true;
    if(!calibration.isKey("budget")){
-    time_t clock=time(nullptr);ok=ok&&calibration.putUInt("budget",clock>1700000000?0:h2t::Config{}.dailyBudgetMs)>0;
+    time_t clock=time(nullptr);ok=calibration.putUInt("budget",clock>1700000000?0:candidate.dailyBudgetMs)>0;
     if(clock>1700000000)ok=ok&&calibration.putUInt("budget_day",uint32_t(clock/86400))>0;
    }
-   JsonDocument document;document["schema_version"]=1;document["dry_adc"]=dry;document["wet_adc"]=wet;document["mode"]=mode;document["commissioned"]=true;document["offline_auto_enabled"]=req["offline_auto_enabled"].as<bool>();
-   String raw;serializeJson(document,raw);ok=ok&&calibration.putString("calibration",raw)>0;
-   ok=ok&&calibration.putBool("commissioned",true)>0;calibration.end();
-   if(ok){res["saved"]=true;res["reboot_required"]=true;}else res["error"]="Không lưu được commissioning";
+   String raw;serializeJson(document,raw);ok=ok&&calibration.putString("calibration",raw)>0;calibration.end();
+   if(ok){res["saved"]=true;res["reboot_required"]=true;res["mode"]=h2t::wateringMode(candidate.mode);res["commissioned"]=true;}else res["error"]="Không lưu được cấu hình tưới";
    return;
   }
   if(method=="scan"){
