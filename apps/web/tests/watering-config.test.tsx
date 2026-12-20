@@ -37,3 +37,27 @@ it("does not write to a different USB device or accept an unconfirmed ACK",async
  fireEvent.click(screen.getByRole("button",{name:"Lưu cấu hình vận hành"}));
  await waitFor(()=>expect(errors).toHaveLength(1));expect(writes).not.toHaveBeenCalled();
 });
+it("keeps the saved receipt even if the device disconnects after its ACK",async()=>{
+ let acknowledged=false;
+ const errors:string[]=[];
+ const request=async<T,>(method:string):Promise<T>=>{
+  if(acknowledged)throw Error("Thiết bị đã ngắt USB");
+  if(method==="status")return status as T;
+  acknowledged=true;return {saved:true,commissioned:true,reboot_required:true,mode:"DISABLED"} as T;
+ };
+ render(<WateringConfig status={status} safe={true} busy={false} request={request} run={async fn=>{try{await fn();}catch(e){errors.push((e as Error).message);}}} onStatus={()=>{}}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Lưu cấu hình vận hành"}));
+ await screen.findByText(/Đã lưu cấu hình DISABLED, chờ áp dụng/);
+ expect(errors).toEqual([]);
+});
+it("waits for a fresh sample but does not retry the write itself",async()=>{
+ let reads=0,writes=0;
+ const request=async<T,>(method:string):Promise<T>=>{
+  if(method==="status")return {...status,sample_fresh:++reads>1} as T;
+  ++writes;return {saved:true,commissioned:true,reboot_required:true,mode:"DISABLED"} as T;
+ };
+ render(<WateringConfig status={status} safe={true} busy={false} request={request} run={async fn=>fn()} onStatus={()=>{}}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Lưu cấu hình vận hành"}));
+ await screen.findByText(/Đã lưu cấu hình DISABLED, chờ áp dụng/);
+ expect(reads).toBe(2);expect(writes).toBe(1);
+});
