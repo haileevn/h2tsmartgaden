@@ -247,6 +247,13 @@ public:
  }
  String cloud(){return store.getString("cloud");}
  h2t::DisplayPreferences displayPreferencesSnapshot() const{return displayPrefs;}
+ void displaySetupSnapshot(h2t::DisplayNetwork& snapshot) const {
+  // Called only by the network owner. Do not expose home Wi-Fi/MQTT secrets.
+  if(active.load()&&ap&&int32_t(setupUntil-millis())>0&&setupPassword.length()==16){
+   snapshot.setupExpiresAt=setupUntil;
+   setupPassword.toCharArray(snapshot.setupPassword,sizeof(snapshot.setupPassword));
+  }
+ }
  void begin(){
   // Start the RF entropy source before generating per-device secrets.
   WiFi.mode(WIFI_STA);WiFi.persistent(false);

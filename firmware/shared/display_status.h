@@ -27,9 +27,12 @@ struct DisplaySafety {
 };
 struct DisplayNetwork {
   uint32_t capturedAt = 0;
+  uint32_t setupExpiresAt = 0;
   bool wifi = false, mqtt = false, paired = false;
   ConnectionIndicator indicator = ConnectionIndicator::Unknown;
   char ip[16] = "";
+  // Local OLED only; never part of telemetry or a Studio template.
+  char setupPassword[17] = "";
   DisplayPreferences preferences;
 };
 struct DisplayFrame { char lines[8][22] = {}; };
@@ -88,13 +91,20 @@ inline DisplayFrame displayFrame(const DisplaySafety& safety, const DisplayNetwo
   if (!net.preferences.showIp && !safety.setup) frame.lines[3][0] = '\0';
   std::snprintf(frame.lines[4], sizeof(frame.lines[4]), "Mode:%s", displayMode(safety.setup ? Mode::Disabled : safety.mode));
   line(5, safety.valveCommand ? "Van lenh:ON" : "Van lenh:OFF");
+  const bool setupCredentials = safety.setup && netFresh &&
+    int32_t(net.setupExpiresAt - now) > 0 && std::strlen(net.setupPassword) == 16;
+  if (setupCredentials) {
+    std::snprintf(frame.lines[0], sizeof(frame.lines[0]), "H2T-Setup-%.6s", suffix);
+    std::snprintf(frame.lines[4], sizeof(frame.lines[4]), "MK:%.16s", net.setupPassword);
+  }
   if (safety.state == State::Fault || safety.state == State::Locked) {
     std::snprintf(frame.lines[6], sizeof(frame.lines[6]), "%s: %.12s", displayState(safety.state), safety.reason);
     // Keep the complete (up to 32-byte) reason visible across both lines.
     if (std::strlen(safety.reason) > 12) line(7, safety.reason + 12);
   } else if (safety.setup) {
-    line(6, "CAI DAT WI-FI (10p)");
-    std::snprintf(frame.lines[7], sizeof(frame.lines[7]), "H2T-Setup-%.6s", suffix);
+    line(6, "SETUP:DISABLED (10p)");
+    if (setupCredentials) line(7, "Mo web 192.168.4.1");
+    else std::snprintf(frame.lines[7], sizeof(frame.lines[7]), "H2T-Setup-%.6s", suffix);
   } else {
     line(6, !safety.calibrated ? "CAN HIEU CHUAN" : !safety.commissioned ? "CAN COMMISSIONING" : displayState(safety.state));
     if (safety.calibrated && safety.commissioned)

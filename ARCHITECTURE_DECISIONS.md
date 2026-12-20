@@ -128,3 +128,7 @@ Chỉ phát xung reset sau khi `writeFlash` trả thành công và esptool-js đ
 ## ADR — Điều kiện hiển thị lưu cấu hình tưới (2026-12-20)
 
 Web luôn hiển thị khu vực và nút lưu để nêu từng blocker. Chỉ cho gửi `configure_watering` khi firmware báo hỗ trợ, Setup window mở, calibration và ADC mới hợp lệ, nguồn van đã ngắt, cùng xác nhận vật lý nếu mode khác DISABLED. RESET/EN hoặc BOOT không được giữ trong lúc USB RPC; nút Setup GPIO riêng phải được giữ khi gửi. Firmware cũ không nhận RPC nên web dẫn thẳng về `/flash` thay vì giả vờ lưu.
+
+## ADR — Mật khẩu AP cục bộ trên OLED trong cửa sổ Setup (2026-12-20)
+
+Người lắp đặt cần lấy mật khẩu AP khi không còn nhãn hoặc USB. Firmware bổ sung `setupPassword` vào `DisplayNetwork` chỉ từ network task, cùng `setupExpiresAt`; `displayFrame` chỉ render `MK:` nếu Setup còn hiệu lực, snapshot mạng mới và mật khẩu đủ 16 ký tự. Khi Setup đóng/hết hạn, snapshot cũ, safety cũ hoặc lock/fault ưu tiên, mật khẩu không xuất hiện. Trường không nằm trong telemetry, MQTT, API cloud hoặc Studio template. Đây là credential hiển thị vật lý trong 10 phút Setup; người lắp đặt phải đóng cửa sổ sau khi cấu hình.

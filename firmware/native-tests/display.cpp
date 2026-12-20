@@ -48,6 +48,38 @@ int main() {
   assert(std::strcmp(frame.lines[3], "IP:192.168.4.1") == 0);
   assert(std::strcmp(frame.lines[4], "Mode:DISABLED") == 0);
   assert(std::strcmp(frame.lines[7], "H2T-Setup-ABCDEF") == 0);
+  std::strcpy(network.setupPassword, "a1b2c3d4e5f60718");
+  network.setupExpiresAt = 1000;
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
+  assert(std::strcmp(frame.lines[0], "H2T-Setup-ABCDEF") == 0);
+  assert(std::strcmp(frame.lines[4], "MK:a1b2c3d4e5f60718") == 0);
+  assert(std::strcmp(frame.lines[6], "SETUP:DISABLED (10p)") == 0);
+  assert(std::strcmp(frame.lines[7], "Mo web 192.168.4.1") == 0);
+  auto passwordHidden = [](const h2t::DisplayFrame& value) {
+    for (const auto& row : value.lines) assert(!std::strstr(row, "a1b2c3d4e5f60718"));
+  };
+  passwordHidden(h2t::displayFrame(safety, network, "ABCDEF", 1000)); // Exact expiry.
+  safety.setup = false;
+  passwordHidden(h2t::displayFrame(safety, network, "ABCDEF", 200));
+  safety.setup = true;
+  network.capturedAt = uint32_t(200 - 10001);
+  passwordHidden(h2t::displayFrame(safety, network, "ABCDEF", 200));
+  network.capturedAt = 100;
+  passwordHidden(h2t::displayFrame(safety, network, "ABCDEF", 2700)); // Stale safety.
+  safety.state = h2t::State::Locked;
+  std::strcpy(safety.reason, "SENSOR_INVALID_OR_STALE");
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 200);
+  assert(std::strcmp(frame.lines[4], "MK:a1b2c3d4e5f60718") == 0);
+  assert(std::strcmp(frame.lines[6], "LOCKED: SENSOR_INVAL") == 0);
+  assert(std::strcmp(frame.lines[7], "ID_OR_STALE") == 0);
+  safety.state = h2t::State::WaitingApproval;
+  safety.capturedAt = safety.sampledAt = network.capturedAt = UINT32_MAX - 500;
+  network.setupExpiresAt = 500;
+  frame = h2t::displayFrame(safety, network, "ABCDEF", 100);
+  assert(std::strcmp(frame.lines[4], "MK:a1b2c3d4e5f60718") == 0);
+  passwordHidden(h2t::displayFrame(safety, network, "ABCDEF", 500));
+  safety.capturedAt = safety.sampledAt = network.capturedAt = 100;
+  network.setupPassword[0] = '\0';
   network.indicator=h2t::connectionIndicator(true,true,true,h2t::SetupConnectionPhase::TryingNetwork);
   frame=h2t::displayFrame(safety,network,"ABCDEF",200);
   assert(std::strcmp(frame.lines[2], "WiFi:CHO LED:CHAM") == 0);

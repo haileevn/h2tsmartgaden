@@ -215,3 +215,7 @@ Theo phản hồi không lưu được khi reset, web phân biệt rõ RESET/EN,
 Trang `/flash` tự gửi reset chỉ sau khi `writeFlash` đã đối chiếu MD5 thành công. Helper thả DTR/BOOT trước khi tạo xung RTS/EN 200 ms và thả RTS, theo HardReset của esptool Python; không dùng chuỗi vào download mode. Nếu reset lỗi, UI giữ trạng thái ghi đã xác minh và cho thử nút reset lại, không ghi lại gói. Không coi xung reset là bằng chứng firmware đã chạy; chưa HARDWARE_VERIFIED.
 
 Trang `/setup` luôn hiển thị khu vực cấu hình tưới và nút **Lưu cấu hình vận hành** để nêu rõ lý do đang khóa. Firmware cũ sẽ báo cần nạp gói mới thay vì ẩn toàn bộ khu vực. Nút chỉ mở khi firmware báo `watering_supported`, cửa sổ Setup đang mở, đã hiệu chuẩn, đã xác nhận ngắt nguồn van 12V và (khi bật mode) xác nhận an toàn vật lý. Không giữ RESET/EN hoặc BOOT; giữ nút Setup GPIO theo board trong lúc gửi lệnh. Đã chạy 77 Vitest, TypeScript, Ruff và build C3; chưa HARDWARE_VERIFIED.
+
+## Mật khẩu AP trên OLED khi Setup — 2026-12-20
+
+Trong cửa sổ Setup 10 phút, OLED hiển thị SSID `H2T-Setup-XXXXXX`, mật khẩu `MK:` 16 ký tự và hướng dẫn mở `192.168.4.1`. Mật khẩu chỉ nằm trong snapshot OLED cục bộ khi Setup còn hiệu lực và mạng snapshot còn mới; không đưa vào telemetry, MQTT, API cloud hoặc Studio. Khi hết hạn Setup, Setup đóng, lỗi/khóa ưu tiên hoặc snapshot cũ, mật khẩu không được render. Đã chạy native display tests với hết hạn, rollover, snapshot cũ và khóa; bốn target PlatformIO build/export thành công. Chưa HARDWARE_VERIFIED.

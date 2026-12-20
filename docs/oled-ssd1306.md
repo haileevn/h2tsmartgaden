@@ -38,7 +38,7 @@ sg.h2t.dev
 
 Chữ không dấu dùng font 5×7, tối đa 21 ký tự × 8 dòng; làm mới khoảng mỗi giây. Độ ẩm là **chỉ số tương đối sau hiệu chuẩn**, không phải VWC. Chưa hiệu chuẩn, lỗi cảm biến hoặc mẫu cũ không được hiển thị như 0% hợp lệ. `Van lenh` là lệnh điện, không xác minh đóng/mở cơ học.
 
-Trong cửa sổ cài đặt, màn hình hiện SSID `H2T-Setup-XXXXXX` và IP AP `192.168.4.1`. Mật khẩu setup vẫn lấy qua USB hoặc nhãn riêng, không hiện công khai trên OLED. Khóa/lỗi an toàn được ưu tiên hơn hướng dẫn setup; nguyên nhân chia hai dòng nếu dài. Dữ liệu mạng quá 10 giây hiện `?`; snapshot safety quá 2.5 giây hiện dữ liệu cũ và trạng thái lệnh van không rõ.
+Trong cửa sổ cài đặt 10 phút, màn hình hiện SSID `H2T-Setup-XXXXXX`, dòng `MK:...` chứa mật khẩu AP 16 ký tự và IP AP `192.168.4.1` (dòng hướng dẫn). Mật khẩu AP chỉ được bổ sung vào snapshot OLED cục bộ khi Setup đang mở; không đưa vào telemetry, MQTT, API cloud hoặc mẫu Studio. USB vẫn xem được mật khẩu như trước. Tên Wi-Fi ở dòng đầu, `MK:` ở dòng thứ năm; hết hạn Setup, dữ liệu mạng cũ hoặc snapshot safety cũ thì không hiển thị mật khẩu. Khóa/lỗi an toàn được ưu tiên hơn hướng dẫn setup; nguyên nhân chia hai dòng nếu dài. Dữ liệu mạng quá 10 giây hiện `?`; snapshot safety quá 2.5 giây hiện dữ liệu cũ và trạng thái lệnh van không rõ.
 
 OLED là ngõ ra tùy chọn, không có thao tác mở van hoặc xóa khóa. Task riêng ưu tiên thấp sở hữu Wire/framebuffer; safety loop chỉ ghi snapshot vào queue một phần tử, không chờ I²C. Mỗi giao dịch I²C có timeout50ms; khi không có màn hình hoặc mất ACK, dò lại sau30giây. Địa chỉ ACK không chứng minh controller đúng là SSD1306. Hai thiết bị cùng địa chỉ hoặc bus bị chập cần sửa phần cứng.
 

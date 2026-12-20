@@ -134,6 +134,7 @@ void networkTask(void*){
   if(displayNetworkQueue&&uint32_t(millis()-displayPublished)>=500){
    displayPublished=millis();h2t::DisplayNetwork net;net.capturedAt=displayPublished;
    net.wifi=WiFi.status()==WL_CONNECTED;net.mqtt=mqtt.connected();net.paired=!deviceId.isEmpty();net.indicator=onboarding.indicatorSnapshot(net.wifi);net.preferences=onboarding.displayPreferencesSnapshot();
+   onboarding.displaySetupSnapshot(net);
    String ip=net.wifi?WiFi.localIP().toString():"--";snprintf(net.ip,sizeof(net.ip),"%.15s",ip.c_str());
    xQueueOverwrite(displayNetworkQueue,&net);
   }
