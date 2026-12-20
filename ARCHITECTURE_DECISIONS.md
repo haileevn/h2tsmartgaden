@@ -92,3 +92,7 @@ Cặp tiếp điểm thường hở dùng GPIO setup INPUT_PULLUP về GND. Gest
 LED nút nhận 12–24V nên status_led chỉ là tín hiệu logic 3.3V active HIGH cho driver bán dẫn riêng; không dùng GPIO cấp LED, không dùng chung driver van. Dòng LED/model driver chưa được xác minh nên không ghi giá trị điện trở hay rating giả định. Tài liệu dùng nguồn 12V DC tham chiếu trong dải đã xác nhận, source/GND driver về mass chung; phải đo và đối chiếu terminal thực.
 
 Network task xuất SetupConnectionPhase dạng atomic, không chia sẻ String wifiPhase với safety task. LED và OLED dùng cùng ConnectionIndicator: setup chờ nhập nhanh, trial chậm, accepted kết nối sáng. AP mở không đồng nghĩa đang chờ nhập, vì AP tiếp tục phục vụ kết quả trong cửa sổ 10 phút. LED timing dùng monotonic, không delay và không chờ I²C. Quyền /firmware admin và /flash admin/grant giữ nguyên.
+
+## ADR — Bảng đấu nối đứng trước sơ đồ (2026-12-20)
+
+Bảng nối chân trên /flash nằm trước SVG, dùng cùng BoardProfile lấy từ API/catalog, có header hàng/cột cho công cụ hỗ trợ đọc. Mobile cuộn ngang trong bảng riêng để giữ đủ nội dung ba cột và không làm tràn trang. Driver LED có dòng GND/Source riêng; nguồn ESP32 qua USB được ghi tách khỏi nguồn tải. Giữ tham chiếu LED 12V trong dải 12–24V đã xác nhận, không suy đoán terminal hay rating driver. Browser kiểm tra trên API source hiện tại và database SQLite tạm do container local còn catalog cũ; lượt này không thay nghiệm thu PostgreSQL/RLS hoặc phần cứng.

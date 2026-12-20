@@ -49,3 +49,4 @@
 | P9-09 | 9 | Đổi Wi-Fi box đã ghép: AP/USB, trial30s, commit atomic, giữ tenant/cloud | P0 | BUILD_VERIFIED / TEST_VERIFIED / SIMULATION_VERIFIED | P9-05 | Portal mobile, trạng thái kết quả, giữ mạng cũ khi thất bại; chưa radio/NVS power-cut thật |
 
 | P9-10 | 9 | Nút tưới 4 chân, LED 12–24V qua driver, OLED cùng trạng thái và sơ đồ đấu nối | P1 | BUILD_VERIFIED / TEST_VERIFIED / SIMULATION_VERIFIED | P9-07, P9-09 | Nhấn ngắn qua safety engine, giữ 3 giây mở cấu hình; LED nhanh/chậm/sáng; chưa HARDWARE_VERIFIED |
+| P9-11 | 9 | Đưa bảng nối chân lên trước sơ đồ /flash, bổ sung GND driver LED và nguồn USB | P1 | BUILD_VERIFIED / TEST_VERIFIED / SIMULATION_VERIFIED | P9-10 | 81 Pytest, 53 Vitest, Next build/TypeScript, 2 Playwright bốn board/SVG/print/mobile/quyền; chưa HARDWARE_VERIFIED |

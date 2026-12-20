@@ -10,6 +10,10 @@ afterEach(cleanup);
 for(const board of boards){
  it(`OLED wiring matches the ${board.id} firmware pins`,()=>{
   const {container}=render(<WiringGuide board={board}/>);
+  const quickTable=screen.getByRole('table',{name:`Bảng kết nối chân linh kiện · ${board.name}`});
+  expect(quickTable.compareDocumentPosition(screen.getByRole('img')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(quickTable).getByRole('row',{name:/Driver LED · GND \/ Source/})).toBeTruthy();
+  expect(within(quickTable).getByRole('row',{name:/ESP32 · cấp nguồn/})).toBeTruthy();
   const sda=screen.getByRole('row',{name:/OLED SSD1306 · SDA/});
   const scl=screen.getByRole('row',{name:/OLED SSD1306 · SCL/});
   expect(within(sda).getByText(`GPIO${board.pins.oled_sda}`)).toBeTruthy();

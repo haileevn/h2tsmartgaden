@@ -179,3 +179,9 @@ LED và OLED dùng cùng phân loại: nhanh 4 Hz khi chờ cấu hình, chậm 
 Đã chạy thành công 81 Pytest, 53 Vitest, TypeScript, Ruff; native safety 17 scenario và button/LED/display/OLED/wifi tests. Next production build và bốn target PlatformIO thành công. Chưa HARDWARE_VERIFIED: cần đo module LED/driver, OLED, GPIO, radio và NVS power-cut; chưa nạp USB hay mở van thật.
 
 SIMULATION_VERIFIED bổ sung: 8 Playwright trên web/API localhost với SQLite tạm, gồm bốn board, download binary/SVG, admin-only Studio, USB ACK và đổi Wi-Fi/retry. USB và AP radio mô phỏng; chưa dùng Postgres/RLS trong lượt browser này. 14 test package/quyền/Studio được chạy lại trên gói cuối.
+
+## Bảng đấu nối trên /flash — 2026-12-20
+
+Bảng `Bảng kết nối chân linh kiện` được đưa lên ngay trước sơ đồ, theo board đang chọn, gồm cảm biến, van/MOSFET, nút 4 chân, driver LED riêng, nguồn LED 12–24V, OLED SSD1306 và nguồn USB ESP32. Bổ sung kiểm thử Vitest cho thứ tự hiển thị và các chân GND/Source; hai Playwright browser test chạy với API source mới, kiểm tra bốn board, SVG, bản in, mobile và quyền flash.
+
+Đã chạy: 81 Pytest, 53 Vitest, TypeScript, Next production build và 2 Playwright browser test. API container đang chạy trong workspace vẫn là image catalog cũ nên không dùng để kết luận lượt browser; stack triển khai mới sẽ build API/web đồng thời từ `main`. Chưa HARDWARE_VERIFIED.
