@@ -73,3 +73,45 @@ it("shows the save button and specific requirements with a closed Setup window",
  expect(screen.getByText(/Cửa sổ Setup đang đóng/).textContent).toContain("GPIO4");
  expect(screen.getByText(/Cần xác nhận đã ngắt nguồn 12V/)).toBeTruthy();
 });
+
+const lockedStatus={...status,device_id:"device-a",lock_recovery_supported:true,clock_synced:true,emergency_locked:true,commissioned:true,mode:"AUTO",lock_reason:"PERSISTED_LOCK",setup_pin:4};
+it("shows physical recovery confirmations, without silently unlocking or commissioning",()=>{
+ const request=vi.fn();render(<WateringConfig status={lockedStatus} busy={false} request={request} run={async fn=>fn()} onStatus={()=>{}}/>);
+ expect(screen.getByText(/PERSISTED_LOCK/)).toBeTruthy();
+ expect((screen.getByRole("button",{name:"Gỡ khóa an toàn qua USB"}) as HTMLButtonElement).disabled).toBe(true);
+ expect(request).not.toHaveBeenCalled();
+});
+it("requires matching physical USB receipt and cloud completion before enabling config",async()=>{
+ const id="b58732f8-1dcd-4a92-859f-a533b0dacb6e";
+ let submitted=false;const writes:Record<string,unknown>[]=[];
+ const request=async<T,>(method:string,body?:Record<string,unknown>)=>{
+  if(method==="status")return (submitted?{...lockedStatus,emergency_locked:false,mode:"DISABLED",commissioned:false,lock_recovery_id:id}:lockedStatus) as T;
+  submitted=true;writes.push({method,...body});return {pending:true,recovery_id:id} as T;
+ };
+ const prepareRecovery=vi.fn(async()=>({recovery_id:id,expires:Date.now()/1000+120}));
+ const confirmRecovery=vi.fn(async()=>true);
+ render(<WateringConfig status={lockedStatus} busy={false} request={request} prepareRecovery={prepareRecovery} confirmRecovery={confirmRecovery} run={async fn=>fn()} onStatus={()=>{}}/>);
+ fireEvent.click(screen.getByRole("checkbox",{name:"Tôi đã ngắt nguồn 12V của van."}));
+ fireEvent.click(screen.getByRole("checkbox",{name:/Tôi đã kiểm tra nguyên nhân khóa/}));
+ fireEvent.click(screen.getByRole("button",{name:"Gỡ khóa an toàn qua USB"}));
+ await screen.findByText(/Đã xác nhận phục hồi USB và server/);
+ expect(prepareRecovery).toHaveBeenCalledOnce();expect(confirmRecovery).toHaveBeenCalledWith(id);
+ expect(writes).toHaveLength(1);expect(writes[0]).toMatchObject({method:"clear_emergency_lock",recovery_id:id,confirm_valve_power_off:true,confirm_fault_reviewed:true});
+ expect((screen.getByLabelText("Chế độ") as HTMLSelectElement).value).toBe("DISABLED");
+});
+it("does not claim cloud recovery when USB succeeds but MQTT evidence is pending",async()=>{
+ const id="b58732f8-1dcd-4a92-859f-a533b0dacb6e";let submitted=false;const errors:string[]=[];
+ const request=async<T,>(method:string)=>{
+  if(method==="status")return (submitted?{...lockedStatus,emergency_locked:false,mode:"DISABLED",commissioned:false,lock_recovery_id:id}:lockedStatus) as T;
+  submitted=true;return {pending:true,recovery_id:id} as T;
+ };
+ render(<WateringConfig status={lockedStatus} busy={false} request={request} prepareRecovery={async()=>({recovery_id:id,expires:Date.now()/1000+120})} confirmRecovery={async()=>false} run={async fn=>{try{await fn()}catch(e){errors.push((e as Error).message)}}} onStatus={()=>{}}/>);
+ fireEvent.click(screen.getByRole("checkbox",{name:"Tôi đã ngắt nguồn 12V của van."}));
+ fireEvent.click(screen.getByRole("checkbox",{name:/Tôi đã kiểm tra nguyên nhân khóa/}));
+ fireEvent.click(screen.getByRole("button",{name:"Gỡ khóa an toàn qua USB"}));
+ await waitFor(()=>expect(errors).toHaveLength(1));
+ expect(errors[0]).toContain("telemetry MQTT mới");
+ expect(screen.getByRole("button",{name:"Kiểm tra đồng bộ phục hồi"})).toBeTruthy();
+ expect((screen.getByRole("button",{name:"Lưu cấu hình vận hành"}) as HTMLButtonElement).disabled).toBe(true);
+ expect(screen.queryByText(/Đã xác nhận phục hồi USB và server/)).toBeNull();
+});

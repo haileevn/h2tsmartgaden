@@ -60,3 +60,7 @@ Trang nạp hiện có bộ chọn bốn board C3/ESP32/S2/S3, sơ đồ SVG tư
 ## Tự khởi động lại sau khi nạp
 
 Sau khi bốn tệp đã được SHA-256/MD5 xác minh, trang tự gửi xung reset qua USB rồi đóng cổng. Trang thả DTR/BOOT, tạo xung RTS/EN 200 ms rồi thả RTS; không dùng chuỗi reset để vào bootloader. Không giữ BOOT hoặc RESET/EN trong bước này. Nếu xung bị lỗi, kết quả ghi vẫn được giữ là đã xác minh, nút **Khởi động lại ESP32** cho phép thử lại mà không ghi firmware lần nữa. Chưa xác nhận phần cứng đã chạy cho đến khi OLED/USB báo lại.
+
+## Khi OLED hiển thị `LOCKED: PERSISTED_LOCK`
+
+Khóa an toàn được lưu qua reboot để van không tự chạy lại. Không đổi mode để bỏ khóa. Trên `/setup`, cập nhật trạng thái USB rồi mở Setup bằng nút GPIO theo board. OWNER/ADMIN phải ngắt nguồn van, kiểm tra nguyên nhân, tích hai xác nhận phục hồi và bấm **Gỡ khóa an toàn qua USB** trong khi giữ nút Setup. Firmware chỉ đưa box về `DISABLED`, không mở van và không tự bật lại tưới. Server chỉ xác nhận sau telemetry MQTT mới khớp phiếu phục hồi; nếu MQTT chưa tới, giao diện giữ trạng thái chờ và không cho lưu mode tưới. Sau khi xác nhận, lưu cấu hình tưới lại từ đầu.

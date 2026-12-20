@@ -88,6 +88,84 @@ def ingest(db, device_id, payload):
     if moisture is None and device.sensor_quality == "VALID":
         device.sensor_quality = "INVALID"
     device.moisture = moisture if device.sensor_quality == "VALID" else None
+    # A platform lock is cleared only by a pre-authorized physical USB recovery
+    # ticket and a fresh DISABLED/non-commissioned report. A plain false report
+    # never clears an emergency lock.
+    recovery_id = str(payload.get("lock_recovery_id") or "")
+    if (
+        device.locked
+        and recovery_id
+        and payload.get("emergency_locked") is False
+        and payload.get("mode") == "DISABLED"
+        and payload.get("commissioned") is False
+        and payload.get("calibrated") is True
+        and device.sensor_quality == "VALID"
+        and payload.get("sample_age_ms") is not None
+        and payload["sample_age_ms"] <= 3000
+        and payload.get("valve_commanded_state") is False
+    ):
+        recovery = db.scalar(
+            select(Command)
+            .where(
+                Command.tenant_id == device.tenant_id,
+                Command.device_id == device_id,
+                Command.kind == "LOCK_RECOVERY",
+                Command.id == recovery_id,
+                Command.status == "READY_USB",
+            )
+            .with_for_update()
+        )
+        if (
+            recovery
+            and recovery.expires >= time.time()
+            and recovery.payload.get("hardware_id") == device.hardware_id
+        ):
+            device.locked = False
+            recovery.status = "USB_CONFIRMED"
+            audit(
+                db,
+                device.tenant_id,
+                "device",
+                "device.lock_recovery.usb_confirmed",
+                device_id=device_id,
+                recovery_id=recovery_id,
+            )
+
+    if (
+        not device.locked
+        and recovery_id
+        and payload.get("lock_recovery_ack") == recovery_id
+        and payload.get("mode") == "DISABLED"
+        and payload.get("commissioned") is False
+        and payload.get("emergency_locked") is False
+        and payload.get("valve_commanded_state") is False
+        and payload.get("calibrated") is True
+        and device.sensor_quality == "VALID"
+        and payload.get("sample_age_ms") is not None
+        and payload["sample_age_ms"] <= 3000
+    ):
+        confirmed = db.scalar(
+            select(Command)
+            .where(
+                Command.tenant_id == device.tenant_id,
+                Command.device_id == device_id,
+                Command.id == recovery_id,
+                Command.kind == "LOCK_RECOVERY",
+                Command.status == "USB_CONFIRMED",
+            )
+            .with_for_update()
+        )
+        if confirmed:
+            confirmed.status = "COMPLETED"
+            audit(
+                db,
+                device.tenant_id,
+                "device",
+                "device.lock_recovery.completed",
+                device_id=device_id,
+                recovery_id=recovery_id,
+            )
+
     # These are reported facts, not a cloud-side instruction to enable a valve.
     for field in ("mode", "calibrated", "commissioned"):
         if payload.get(field) is not None:
@@ -190,6 +268,8 @@ def ack(db, device_id, payload):
     )
     if not command:
         raise ValueError("Unknown command")
+    if command.kind == "LOCK_RECOVERY":
+        raise ValueError("Lock recovery requires fresh physical USB telemetry")
     status = payload["status"]
     if status not in ("ACKNOWLEDGED", "EXECUTING", "COMPLETED", "REJECTED", "FAILED"):
         raise ValueError("Invalid ACK")

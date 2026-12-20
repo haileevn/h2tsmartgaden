@@ -26,9 +26,10 @@ struct SensorSnapshot {
   uint32_t pulseMs = 30000, soakMs = 120000, maxOnMs = 300000, maxSessionMs = 1800000, dailyBudgetMs = 600000, cooldownMs = 3600000, staleMs = 15000;
   unsigned maxCycles = 10;
   uint8_t stopMode = 3;
-  bool offlineAuto = false;
+  bool offlineAuto = false, recoveryConfirmed = true;
   bool calibrated = false, commissioned = false, valid = false, locked = false;
   char mode[16] = "DISABLED";
+  char lockReason[32] = "BOOT_SAFE", recoveryId[37] = "";
   uint32_t ageMs(uint32_t now) const { return uint32_t(now - sampledAt); }
   bool fresh(uint32_t now) const { return raw >= 0 && ageMs(now) <= 3000; }
   bool captureValid(uint32_t now) const { return fresh(now) && raw > 0 && raw < 4095; }

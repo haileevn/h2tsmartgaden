@@ -78,6 +78,7 @@ public:
   void boot(bool persistedLock, uint32_t persistedReserved, bool budgetKnown) {
     close(); locked_ = persistedLock; reserved_ = budgetKnown ? persistedReserved : 900000;
     state_ = locked_ ? State::Locked : State::Idle;
+    reason_ = locked_ ? "PERSISTED_LOCK" : "BOOT_SAFE";
     everCompleted_ = persistedReserved > 0; ended_ = 0;
   }
   void sample(float moisture, bool qualityValid, uint32_t now) {
@@ -89,10 +90,14 @@ public:
     close(); locked_ = true; storage_.saveLock(true); finish(State::Locked, "EMERGENCY_LOCK", now);
   }
   bool clearLock(bool physicallyConfirmed, uint32_t now) {
-    if (!physicallyConfirmed || !fresh(now) || !storage_.saveLock(false)) return false;
-    locked_ = false; state_ = State::Idle; return true;
+    if (!physicallyConfirmed || !locked_ || open_ || cfg_.mode != Mode::Disabled ||
+        cfg_.commissioned || !cfg_.calibrated || !fresh(now) || !storage_.saveLock(false)) return false;
+    close(); locked_ = false; state_ = State::Stopped; reason_ = "RECOVERED_DISABLED"; return true;
   }
-  void stop(uint32_t now) { finish(State::Stopped, "STOP_REQUEST", now); }
+  void stop(uint32_t now) {
+    if (locked_) { close(); state_ = State::Locked; return; }
+    finish(State::Stopped, "STOP_REQUEST", now);
+  }
   bool start(uint32_t now, bool approved = false, bool manual = false, bool scheduleDue = false, bool trustedTime = false, uint32_t commandLimitMs = 0) {
     if (locked_ || cfg_.mode == Mode::EmergencyLocked || cfg_.mode == Mode::Disabled || !cfg_.valid() ||
       !cfg_.calibrated || !cfg_.commissioned || !fresh(now) || moisture_ >= cfg_.start ||
@@ -134,6 +139,7 @@ public:
     }
   }
   bool open() const { return open_; }
+  bool locked() const { return locked_; }
   State state() const { return state_; }
   const char* reason() const { return reason_; }
   uint32_t reserved() const { return reserved_; }

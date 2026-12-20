@@ -221,3 +221,11 @@ Trang `/setup` luôn hiển thị khu vực cấu hình tưới và nút **Lưu 
 Trong cửa sổ Setup 10 phút, OLED hiển thị SSID `H2T-Setup-XXXXXX`, mật khẩu `MK:` 16 ký tự và hướng dẫn mở `192.168.4.1`. Mật khẩu chỉ nằm trong snapshot OLED cục bộ khi Setup còn hiệu lực và mạng snapshot còn mới; không đưa vào telemetry, MQTT, API cloud hoặc Studio. Khi hết hạn Setup, Setup đóng hoặc snapshot cũ, mật khẩu không được render. Trong Setup có khóa/lỗi, SSID và MK vẫn hiện ở dòng 1/5, giữ đầy đủ cảnh báo ở hai dòng cuối. Đã chạy native display tests với hết hạn, rollover, snapshot cũ và khóa; bốn target PlatformIO build/export thành công. Chưa HARDWARE_VERIFIED.
 
 Kiểm chứng gói OLED Setup: 14 Pytest package/board/Studio, 77 Vitest, TypeScript và native display đã qua. Bốn release mới: C3 `5cb6e4113f0b0b50`, ESP32 `fc876b7c3c057c18`, S2 `9a65a7ce2199bcda`, S3 `7fcdf0bcad1b850c`. Không nạp board hoặc mở van thật.
+
+## Phục hồi khóa khẩn cấp qua USB — 2026-12-20
+
+`LOCKED: BOOT_SAFE` được sửa thành `PERSISTED_LOCK` khi khóa được nạp từ NVS, tránh nhầm đây là nguyên nhân mới. Phục hồi là quy trình fail-closed: OWNER/ADMIN tạo phiếu 5 phút trên server; worker chỉ xóa retained lock bằng payload rỗng, không gửi lệnh mở khóa. Người dùng phải ngắt nguồn van, rà soát nguyên nhân, mở Setup/giữ nút vật lý, có hiệu chuẩn và ADC mới, đồng bộ giờ; firmware safety loop mới ghi `DISABLED + commissioned=false`, lưu recovery ID, kiểm tra `valve OFF`, rồi gọi `clearLock`. Server chỉ xóa `Device.locked` khi telemetry mới có recovery ID đúng phiếu, `emergency_locked=false`, `mode=DISABLED`, `commissioned=false`, cảm biến hợp lệ và mẫu ≤3 giây. Phiếu hết hạn, replay, sai tenant, ACK giả, dữ liệu cũ hoặc emergency-stop mới đều không gỡ khóa.
+
+Sau phục hồi, thiết bị vẫn DISABLED; người dùng phải lưu cấu hình tưới riêng. Worker gửi xác nhận không retain, firmware lưu ACK vào NVS và gửi telemetry mới; chỉ khi đó phiếu mới COMPLETED. Mất MQTT giữ chờ và chặn bật mode. Đã chạy 100 Pytest (gồm 14 lock recovery), 80 Vitest, TypeScript, Next production build, Ruff, 23 native safety scenarios và bốn PlatformIO target. Chưa HARDWARE_VERIFIED.
+
+Gói cuối: C3 `46541162f3d38cd1`, ESP32 `ce80a63615f48a97`, S2 `b2e780be504830c6`, S3 `01d24aa665c5db1f`. Manifest giữ `hardware_verified=false`; không nạp USB hay mở van thật.

@@ -132,3 +132,11 @@ Web luôn hiển thị khu vực và nút lưu để nêu từng blocker. Chỉ 
 ## ADR — Mật khẩu AP cục bộ trên OLED trong cửa sổ Setup (2026-12-20)
 
 Người lắp đặt cần lấy mật khẩu AP khi không còn nhãn hoặc USB. Firmware bổ sung `setupPassword` vào `DisplayNetwork` chỉ từ network task, cùng `setupExpiresAt`; `displayFrame` chỉ render `MK:` nếu Setup còn hiệu lực, snapshot mạng mới và mật khẩu đủ 16 ký tự. Khi Setup đóng/hết hạn, snapshot mạng cũ hoặc safety cũ, mật khẩu không xuất hiện. Lock/fault vẫn giữ hai dòng nguyên nhân đầy đủ; SSID/MK dùng dòng 1/5 nên không che cảnh báo. Trường không nằm trong telemetry, MQTT, API cloud hoặc Studio template. Đây là credential hiển thị vật lý trong 10 phút Setup; người lắp đặt phải đóng cửa sổ sau khi cấu hình.
+
+## ADR — Phục hồi emergency lock bằng phiếu và USB vật lý (2026-12-20)
+
+Emergency lock không được xóa bằng cấu hình tưới, reboot hoặc reported `emergency_locked=false`. OWNER/ADMIN tạo `LOCK_RECOVERY` command hết hạn 5 phút theo tenant/hardware ID. Worker chỉ xóa retained MQTT lock bằng payload rỗng và đặt ticket `READY_USB`; payload này không chứa lệnh unlock. USB RPC yêu cầu ticket, giờ NTP, Setup window, giữ nút Setup, xác nhận ngắt nguồn van/đã rà soát lỗi, calibration và ADC mới. Main safety loop kiểm tra ticket còn hạn, Setup GPIO, mẫu ≤3 giây, van không chạy và lock hiện có; sau đó ghi NVS `DISABLED`, `commissioned=false`, recovery ID và gọi `Engine.clearLock`. `clearLock` chỉ chấp nhận config DISABLED/decommissioned/calibrated/fresh và persistence thành công.
+
+Worker/API chỉ bỏ `Device.locked` khi telemetry mới chứng minh đúng recovery ID, `emergency_locked=false`, `mode=DISABLED`, `commissioned=false`, sensor valid, sample ≤3 giây và valve commanded OFF; server phải đánh dấu ticket USB confirmed trước. Replay, ticket sai tenant/hardware, stale/invalid sensor, generic ACK, expiry hoặc emergency-stop mới giữ khóa. Sau phục hồi phải commissioning/configure lại riêng.
+
+Hoàn tất được tách khỏi publish: sau `USB_CONFIRMED`, worker xóa retained lock và gửi `lock_recovery_confirmed` không retain. Firmware chỉ lưu `recovery_ack` khi đang DISABLED/decommissioned/unlocked và recovery ID khớp NVS. Telemetry mới mang ACK đúng ID mới đưa phiếu sang `COMPLETED`; publish đơn thuần không đủ. Non-DISABLED USB config bị chặn khi chưa có ACK lưu trên box.

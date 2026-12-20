@@ -63,6 +63,23 @@ void loadCalibration(){
  if(!config.commissioned)mode="DISABLED";
  config.mode=mode=="AUTO"?h2t::Mode::Auto:mode=="SEMI_AUTO"?h2t::Mode::SemiAuto:mode=="MANUAL"?h2t::Mode::Manual:mode=="SCHEDULED"?h2t::Mode::Scheduled:h2t::Mode::Disabled;
 }
+// Safety-loop owner only. Commit DISABLED before clearing a persisted lock.
+bool recoverLocalLock(const char* id,double expires,uint32_t submittedAt,uint32_t now){
+ if(!onboarding.setupActive()||digitalRead(hardware.button)!=LOW||uint32_t(now-submittedAt)>5000||time(nullptr)<1700000000||expires<=time(nullptr))return false;
+ if(engine->open()||!engine->locked()||!config.calibrated||!sensorValid||uint32_t(now-lastSample)>3000||!soilCalibration.rawValid(rawAdc,hardware.adcMaximum))return false;
+ if(prefs.getString("recovery_id")==id)return false;
+ JsonDocument document;document["schema_version"]=1;document["dry_adc"]=soilCalibration.dry;document["wet_adc"]=soilCalibration.wet;
+ document["mode"]="DISABLED";document["commissioned"]=false;document["offline_auto_enabled"]=false;
+ h2t::Config disabled=config;disabled.mode=h2t::Mode::Disabled;disabled.commissioned=false;disabled.offlineAuto=false;
+ h2t::writeWateringConfig(document["watering_config"].to<JsonObject>(),disabled);
+ String raw;serializeJson(document,raw);
+ if(prefs.putString("calibration",raw)==0)return false;
+ loadCalibration();
+ if(!engine->configure(config)||prefs.putString("recovery_id",id)==0)return false;
+ // clearLock is fail-closed; calibration, budget, identity and Wi-Fi are preserved.
+ if(!engine->clearLock(true,now))return false;
+ lastSample=now-1000;onboarding.publishNow.store(true);return true;
+}
 
 // Safety loop only copies bounded POD data into a one-slot queue, with no wait.
 void queueDisplay(uint32_t now){
@@ -218,15 +235,21 @@ void loop(){
  if(inSetup&&!wasSetup){engine->stop(now);h2t::Config blocked=config;blocked.mode=h2t::Mode::Disabled;engine->configure(blocked);}
  if(!inSetup&&wasSetup)engine->configure(config);
  wasSetup=inSetup;
+ char recoveryRequest[37];double recoveryExpiry;uint32_t recoverySubmitted;
+ if(onboarding.takeClearLockRequest(recoveryRequest,recoveryExpiry,recoverySubmitted))onboarding.finishClearLock(recoverLocalLock(recoveryRequest,recoveryExpiry,recoverySubmitted,now));
  if(uint32_t(now-lastSample)>=1000){
   lastSample=now;rawAdc=analogRead(hardware.soilAdc);sensorValid=config.calibrated&&soilCalibration.rawValid(rawAdc,hardware.adcMaximum);moisture=sensorValid?soilCalibration.percent(rawAdc):0;engine->sample(moisture,sensorValid,now);
-  h2t::SensorSnapshot sample;sample.sampledAt=now;sample.raw=rawAdc;sample.moisture=moisture;sample.valid=sensorValid;sample.calibrated=config.calibrated;sample.commissioned=config.commissioned;sample.dry=soilCalibration.dry;sample.wet=soilCalibration.wet;sample.locked=engine->state()==h2t::State::Locked;sample.startThreshold=config.start;sample.targetMoisture=config.target;sample.targetDelta=config.delta;sample.minimumImprovement=config.minimumImprovement;sample.pulseMs=config.pulseMs;sample.soakMs=config.soakMs;sample.maxOnMs=config.maxOnMs;sample.maxSessionMs=config.maxSessionMs;sample.dailyBudgetMs=config.dailyBudgetMs;sample.cooldownMs=config.cooldownMs;sample.staleMs=config.staleMs;sample.maxCycles=config.maxCycles;sample.offlineAuto=config.offlineAuto;sample.stopMode=uint8_t(config.stopMode);snprintf(sample.mode,sizeof(sample.mode),"%s",h2t::displayMode(config.mode));xQueueOverwrite(sensorSnapshotQueue,&sample);
+  h2t::SensorSnapshot sample;sample.sampledAt=now;sample.raw=rawAdc;sample.moisture=moisture;sample.valid=sensorValid;sample.calibrated=config.calibrated;sample.commissioned=config.commissioned;sample.dry=soilCalibration.dry;sample.wet=soilCalibration.wet;sample.locked=engine->locked();snprintf(sample.lockReason,sizeof(sample.lockReason),"%.31s",engine->reason());prefs.getString("recovery_id").toCharArray(sample.recoveryId,sizeof(sample.recoveryId));sample.recoveryConfirmed=sample.recoveryId[0]==0||prefs.getString("recovery_ack")==sample.recoveryId;sample.startThreshold=config.start;sample.targetMoisture=config.target;sample.targetDelta=config.delta;sample.minimumImprovement=config.minimumImprovement;sample.pulseMs=config.pulseMs;sample.soakMs=config.soakMs;sample.maxOnMs=config.maxOnMs;sample.maxSessionMs=config.maxSessionMs;sample.dailyBudgetMs=config.dailyBudgetMs;sample.cooldownMs=config.cooldownMs;sample.staleMs=config.staleMs;sample.maxCycles=config.maxCycles;sample.offlineAuto=config.offlineAuto;sample.stopMode=uint8_t(config.stopMode);snprintf(sample.mode,sizeof(sample.mode),"%s",h2t::displayMode(config.mode));xQueueOverwrite(sensorSnapshotQueue,&sample);
  }
  Message m;
  if(xQueueReceive(incoming,&m,0)==pdTRUE){
   JsonDocument doc;if(!deserializeJson(doc,m.payload)){
    String id=doc["command_id"]|"";String kind=doc["kind"]|"";
    if(doc["emergency_locked"].as<bool>()){engine->emergency(now);}
+   String recovered=doc["lock_recovery_confirmed"]|"";
+   if(recovered.length()==36&&recovered==prefs.getString("recovery_id")&&!engine->locked()&&config.mode==h2t::Mode::Disabled&&!config.commissioned){
+    if(prefs.putString("recovery_ack",recovered)>0)onboarding.publishNow.store(true);
+   }
 
    if(kind=="EMERGENCY_STOP"){engine->emergency(now);acknowledge(id.c_str(),"COMPLETED");}
    else if(kind=="STOP_WATERING"){engine->stop(now);acknowledge(id.c_str(),"COMPLETED");}
@@ -249,6 +272,6 @@ void loop(){
  queueDisplay(now);
  if(!activeCommand.isEmpty()&&(engine->state()==h2t::State::Completed||engine->state()==h2t::State::Fault||engine->state()==h2t::State::Locked||engine->state()==h2t::State::Stopped)){acknowledge(activeCommand.c_str(),engine->state()==h2t::State::Completed?"COMPLETED":"FAILED");for(int i=0;i<32;++i)if(ledger[i].id==activeCommand){ledger[i].status=engine->state()==h2t::State::Completed?"COMPLETED":"FAILED";saveLedger(i);}
  activeCommand="";}
- if(onboarding.publishNow.exchange(false)||uint32_t(now-lastPublish)>=onboarding.telemetrySeconds.load()*1000){lastPublish=now;JsonDocument doc;doc["schema_version"]=1;doc["event_id"]=bootId+"-"+String(++sequence);doc["boot_id"]=bootId;doc["sequence"]=sequence;time_t clock=time(nullptr);doc["timestamp"]=clock>1700000000?clock:0;doc["timestamp_quality"]=clock>1700000000?"SYNCED":"UNKNOWN";if(sensorValid)doc["moisture_percent"]=moisture;else doc["moisture_percent"]=nullptr;if(rawAdc>=0)doc["raw_adc"]=rawAdc;doc["sample_age_ms"]=uint32_t(now-lastSample);doc["calibrated"]=config.calibrated;doc["commissioned"]=config.commissioned;doc["mode"]=h2t::displayMode(config.mode);doc["emergency_locked"]=engine->state()==h2t::State::Locked;doc["sensor_quality"]=sensorValid?"VALID":"INVALID";doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;h2t::writeWateringConfig(doc["irrigation_config"].to<JsonObject>(),config);queueJson(doc);}
+ if(onboarding.publishNow.exchange(false)||uint32_t(now-lastPublish)>=onboarding.telemetrySeconds.load()*1000){lastPublish=now;JsonDocument doc;doc["schema_version"]=1;doc["event_id"]=bootId+"-"+String(++sequence);doc["boot_id"]=bootId;doc["sequence"]=sequence;time_t clock=time(nullptr);doc["timestamp"]=clock>1700000000?clock:0;doc["timestamp_quality"]=clock>1700000000?"SYNCED":"UNKNOWN";if(sensorValid)doc["moisture_percent"]=moisture;else doc["moisture_percent"]=nullptr;if(rawAdc>=0)doc["raw_adc"]=rawAdc;doc["sample_age_ms"]=uint32_t(now-lastSample);doc["calibrated"]=config.calibrated;doc["commissioned"]=config.commissioned;doc["mode"]=h2t::displayMode(config.mode);doc["emergency_locked"]=engine->locked();doc["lock_recovery_id"]=prefs.getString("recovery_id");doc["lock_recovery_ack"]=prefs.getString("recovery_ack");doc["sensor_quality"]=sensorValid?"VALID":"INVALID";doc["valve_commanded_state"]=engine->open();doc["offline_queue_drops"]=journalDrops;h2t::writeWateringConfig(doc["irrigation_config"].to<JsonObject>(),config);queueJson(doc);}
  delay(1);
 }

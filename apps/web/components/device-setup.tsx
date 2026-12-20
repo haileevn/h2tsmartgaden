@@ -35,6 +35,27 @@ export default function DeviceSetup({studio=false}:{studio?:boolean}){
  }
  async function register(){await work(async()=>{const proof=await connection.current!.request('factory_identity');await api('/firmware/factory-register',{hardware_id:proof.hardware_id,factory_secret:proof.factory_secret});setToast({message:'Đã đăng ký định danh. Có thể tạo mã ghép vào khu vườn.',tone:"success"});});}
  async function pairing(){await work(async()=>{const data=await api('/provisioning/tickets',{hardware_id:status?.hardware_id||manualHardware},tenant);setTicket(data.pairing_token);setExpires(Date.now()+data.expires_in*1000);setToast({message:'Mã ghép đã ràng buộc thiết bị và không gian đang chọn. Lưu cấu hình trước khi mã hết hạn.',tone:"success"});});}
+ async function prepareRecovery(){
+  if(!status?.device_id)throw Error('Cần ghép thiết bị và đăng nhập đúng không gian trước khi phục hồi.');
+  const receipt=await api(`/devices/${status.device_id}/lock-recovery`,{hardware_id:status.hardware_id,confirm_valve_power_off:true,confirm_fault_reviewed:true},tenant) as {recovery_id:string;expires:number};
+  for(let attempt=0;attempt<20;attempt++){
+   const command=await api(`/commands/${receipt.recovery_id}`,undefined,tenant);
+   if(command.status==='READY_USB')return receipt;
+   if(['EXPIRED','FAILED','REJECTED'].includes(command.status))throw Error('Phiếu phục hồi đã hết hạn hoặc bị hủy; đọc lại trạng thái.');
+   await new Promise(resolve=>setTimeout(resolve,500));
+  }
+  throw Error('Worker/MQTT chưa xác nhận chuẩn bị phục hồi. Kiểm tra broker và worker; khóa vẫn được giữ.');
+ }
+ async function confirmRecovery(id:string){
+  for(let attempt=0;attempt<20;attempt++){
+   const command=await api(`/commands/${id}`,undefined,tenant);
+   if(command.status==='COMPLETED')return true;
+   if(['EXPIRED','FAILED','REJECTED'].includes(command.status))throw Error('Phiếu phục hồi bị hủy hoặc hết hạn. Khóa server vẫn cần kiểm tra.');
+   await new Promise(resolve=>setTimeout(resolve,500));
+  }
+  return false;
+ }
+
  async function scan(){await work(async()=>{const data=await connection.current!.request<{pending?:boolean;networks?:{ssid:string;rssi:number}[]}>('scan');if(data.pending)setToast({message:'Đang quét Wi-Fi. Nhấn Tìm Wi-Fi lại sau vài giây.',tone:"info"});else {setNetworks(data.networks||[]);setToast({message:'Chọn mạng Wi-Fi 2.4 GHz trong danh sách.',tone:"info"});}});}
  async function save(event:FormEvent){event.preventDefault();await work(async()=>{
   if(!status?.paired&&(!ticket||Date.now()>=expires))throw new Error('Tạo mã ghép còn hiệu lực trước khi lưu.');
@@ -51,7 +72,8 @@ export default function DeviceSetup({studio=false}:{studio?:boolean}){
  <section className="setup-card"><h2><Usb size={22}/> 1. Kết nối ESP32</h2><p>Dùng Chrome hoặc Edge trên máy tính. Board cần firmware H2T có dashboard Wi-Fi.</p><button onClick={choose} disabled={!supported||!auth||busy}>Chọn cổng USB</button>{status&&<button className="secondary" disabled={busy} onClick={()=>work(async()=>{await connection.current?.close();connection.current=null;setStatus(null);setTicket('');setExpires(0);})}>Đóng cổng</button>}
  {!supported&&<p>Trình duyệt chưa hỗ trợ Web Serial. Dùng Chrome/Edge hoặc Wi-Fi cục bộ của ESP32.</p>}
  <small>Thiết bị chưa ghép mở cài đặt 10 phút khi bật nguồn. Để mở lại, giữ nút cài đặt trên GPIO theo profile trên trang nạp (thiết bị đang nối: {status?.setup_pin??"chưa xác định"}) trong 3 giây. Nút BOOT có thể khác chân này.</small></section>
- <SensorCalibration status={status} busy={busy||!auth} request={(method,body)=>{if(!connection.current)throw Error("Chưa kết nối USB");return connection.current.request(method,body);}} run={work} onStatus={setStatus}/>
+ {status?.emergency_locked&&<section className="setup-card"><h2>Không gian phục hồi khóa</h2><label>Không gian sở hữu thiết bị<select value={tenant} disabled={busy} onChange={e=>setTenant(e.target.value)}>{tenants.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</select></label><p>Phục hồi cần quyền chủ sở hữu hoặc quản trị của đúng không gian.</p></section>}
+ <SensorCalibration status={status} busy={busy||!auth} prepareRecovery={prepareRecovery} confirmRecovery={confirmRecovery} request={(method,body)=>{if(!connection.current)throw Error("Chưa kết nối USB");return connection.current.request(method,body);}} run={work} onStatus={setStatus}/>
  {!status?.paired&&<section className="setup-card"><h2><ShieldCheck size={22}/> 2. Ghép vào tài khoản</h2><label>Không gian quản lý<select value={tenant} disabled={busy} onChange={e=>{setTenant(e.target.value);setTicket('');setExpires(0);}}>{tenants.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</select></label>
  {allowed&&<><button className="secondary" disabled={!status||busy||!status.setup_active||status.paired} onClick={register}>Đăng ký định danh lần đầu</button><small>Chỉ admin hoặc tài khoản được cấp quyền flash thực hiện bước chuẩn bị này.</small></>}
  {!status&&<label>Mã phần cứng (từ nhãn hoặc dashboard ESP32)<input placeholder="ESP32C3-AABBCCDDEEFF / ESP32-…" value={manualHardware} maxLength={20} onChange={e=>{setManualHardware(e.target.value.toUpperCase());setTicket('');setExpires(0);}}/></label>}

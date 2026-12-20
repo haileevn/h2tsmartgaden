@@ -28,6 +28,10 @@ class Onboarding {
  bool ap=false,reconnect=false,scanStarted=false,timeStarted=false,serialOverflow=false;
  std::atomic<h2t::SetupConnectionPhase> setupPhase{h2t::SetupConnectionPhase::AwaitingInput};
  std::atomic<bool> requested{false};
+ std::atomic<bool> clearLockRequested{false},clearLockDone{true},clearLockSuccess{false};
+ char recoveryId[37] = "";
+ double recoveryExpires = 0;
+ uint32_t recoverySubmittedAt = 0;
  h2t::DisplayPreferences displayPrefs;
  h2t::WifiTrial wifiTrial;
  String wifiPhase="IDLE",wifiMessage,pendingWifiRaw,candidateSsid;
@@ -64,7 +68,7 @@ class Onboarding {
   // Read the current mailbox at dispatch time, including after slow TLS/MQTT
   // work. Never answer USB from a cache updated only after onboarding.tick().
   h2t::SensorSnapshot sensor;
-  if((method=="status"||method=="calibrate_sensor"||method=="configure_watering"||method=="commission")&&readSensor) sensor=readSensor();
+  if((method=="status"||method=="calibrate_sensor"||method=="configure_watering"||method=="commission"||method=="clear_emergency_lock")&&readSensor) sensor=readSensor();
   if(method=="status"){
    res["hardware_id"]=hardwareId;res["server_url"]="https://sg.h2t.dev";
    res["wifi"]=WiFi.status()==WL_CONNECTED?"Đã kết nối":"Chưa kết nối";
@@ -83,6 +87,9 @@ class Onboarding {
    if(sensor.raw>=0)res["sample_age_ms"]=sensor.ageMs(now);
    res["calibrated"]=sensor.calibrated;res["commissioned"]=sensor.commissioned;
    res["mode"]=sensor.mode;res["emergency_locked"]=sensor.locked;
+   res["lock_reason"]=sensor.lockReason;res["lock_recovery_supported"]=true;res["lock_recovery_id"]=sensor.recoveryId;
+   res["lock_recovery_pending"]=!sensor.recoveryConfirmed;
+   res["lock_recovery_state"]=clearLockDone.load()?(clearLockSuccess.load()?"CLEARED":"IDLE"):"PENDING";
    res["start_threshold"]=sensor.startThreshold;res["target_moisture"]=sensor.targetMoisture;res["target_delta"]=sensor.targetDelta;res["minimum_moisture_improvement"]=sensor.minimumImprovement;
    res["pulse_seconds"]=sensor.pulseMs/1000;res["soak_seconds"]=sensor.soakMs/1000;res["max_valve_on_seconds"]=sensor.maxOnMs/1000;res["max_session_seconds"]=sensor.maxSessionMs/1000;res["max_daily_valve_on_seconds"]=sensor.dailyBudgetMs/1000;res["cooldown_seconds"]=sensor.cooldownMs/1000;res["sensor_stale_timeout"]=sensor.staleMs/1000;res["max_cycles"]=sensor.maxCycles;res["offline_auto_enabled"]=sensor.offlineAuto;res["stop_mode"]=sensor.stopMode==0?"ABSOLUTE_TARGET":sensor.stopMode==1?"RELATIVE_DELTA":sensor.stopMode==2?"FIXED_DURATION":"COMBINED";
    if(sensor.calibrated){res["dry_adc"]=sensor.dry;res["wet_adc"]=sensor.wet;}
@@ -107,12 +114,26 @@ class Onboarding {
    if(!ok){res["error"]="Không lưu được hiệu chuẩn";return;}
    calibrationChanged.store(true);publishNow.store(true);res["saved"]=true;res["reboot_required"]=false;res["mode"]="DISABLED";res["commissioned"]=false;return;
   }
+  if(method=="clear_emergency_lock"){
+   if(!usb||digitalRead(H2T_SETUP_PIN)!=LOW){res["error"]="Kết nối USB và giữ nút Setup khi gỡ khóa";return;}
+   if(!clearLockDone.load()){res["error"]="Đang xử lý phục hồi; đọc lại trạng thái USB, không gửi lặp";return;}
+   if(!req["confirm_valve_power_off"].is<bool>()||!req["confirm_valve_power_off"].as<bool>()||!req["confirm_fault_reviewed"].is<bool>()||!req["confirm_fault_reviewed"].as<bool>()){res["error"]="Xác nhận ngắt nguồn van và đã kiểm tra nguyên nhân khóa";return;}
+   if(!sensor.calibrated||!sensor.captureValid(millis())){res["error"]="Cần hiệu chuẩn và mẫu ADC hợp lệ mới trước khi gỡ khóa";return;}
+   String id=req["recovery_id"]|"";double expires=req["expires"]|0.0;
+   if(id.length()!=36||!std::isfinite(expires)||time(nullptr)<1700000000||expires<=time(nullptr)||expires>time(nullptr)+300){res["error"]="Phiếu phục hồi không hợp lệ/hết hạn hoặc ESP32 chưa đồng bộ giờ";return;}
+   for(unsigned i=0;i<id.length();++i)if(!isxdigit(id[i])&&id[i]!='-'){res["error"]="Mã phục hồi không hợp lệ";return;}
+   id.toCharArray(recoveryId,sizeof(recoveryId));recoveryExpires=expires;recoverySubmittedAt=millis();
+   clearLockSuccess.store(false);clearLockDone.store(false);clearLockRequested.store(true);
+   // Only the safety loop may mutate Engine/NVS. USB receives a pending receipt.
+   res["pending"]=true;res["recovery_id"]=id;return;
+  }
   if(method=="configure_watering"||method=="commission"){
    if(!usb||digitalRead(H2T_SETUP_PIN)!=LOW){res["error"]="Kết nối USB và giữ nút Setup khi lưu cấu hình tưới";return;}
    if(calibrationChanged.load()){res["error"]="Đang áp dụng hiệu chuẩn; chờ cập nhật trạng thái rồi thử lại";return;}
    h2t::Config candidate;
    if(!h2t::readWateringConfig(req["config"],candidate)){res["error"]="Cấu hình tưới không hợp lệ; kiểm tra ngưỡng và giới hạn thời gian";return;}
    if(!sensor.calibrated||!sensor.captureValid(millis())||!h2t::SoilCalibration{sensor.dry,sensor.wet}.valid()){res["error"]="Cần lưu hiệu chuẩn và có mẫu ADC hợp lệ mới trước khi cấu hình tưới";return;}
+   if(!sensor.recoveryConfirmed&&candidate.mode!=h2t::Mode::Disabled){res["error"]="Chờ server xác nhận phục hồi qua MQTT trước khi bật tưới";return;}
    if(sensor.locked&&candidate.mode!=h2t::Mode::Disabled){res["error"]="Thiết bị đang khóa an toàn; cấu hình không được xóa khóa";return;}
    Preferences calibration;calibration.begin("h2t",false);
    // One document commits calibration and operation together. Setup and RAM
@@ -238,6 +259,11 @@ public:
  std::atomic<bool> calibrationChanged{false};
  std::atomic<int> mqttState{-1};
  void sensorSource(h2t::SensorSnapshot (*source)()){readSensor=source;}
+ bool takeClearLockRequest(char (&id)[37], double& expires, uint32_t& submittedAt){
+  if(!clearLockRequested.exchange(false))return false;
+  memcpy(id,recoveryId,sizeof(id));expires=recoveryExpires;submittedAt=recoverySubmittedAt;return true;
+ }
+ void finishClearLock(bool success){clearLockSuccess.store(success);clearLockDone.store(true);}
  void mqttEndpoint(const String& host,int port){mqttHost=host;mqttPort=port;}
  bool credentialsChanged=false;
  void requestSetup(){requested.store(true);}

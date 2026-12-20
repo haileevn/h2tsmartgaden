@@ -22,6 +22,8 @@ class TelemetryContract(BaseModel):
     calibrated: bool | None = None
     commissioned: bool | None = None
     emergency_locked: bool | None = None
+    lock_recovery_id: str | None = Field(default=None, max_length=36)
+    lock_recovery_ack: str | None = Field(default=None, max_length=36)
     irrigation_config: RuleInput | None = None
 
 

@@ -4,7 +4,7 @@ export type DeviceStatus = {
   studio_supported?:boolean;studio_config?:import('./studio-config').StudioConfig;
   wifi_change?:'IDLE'|'CONNECTING'|'CONNECTED'|'FAILED';wifi_message?:string;
   sensor_supported?:boolean;raw_adc?:number;sample_fresh?:boolean;sample_age_ms?:number;moisture_percent?:number|null;
-  calibrated?:boolean;commissioned?:boolean;dry_adc?:number;wet_adc?:number;mode?:string;emergency_locked?:boolean;
+  calibrated?:boolean;commissioned?:boolean;dry_adc?:number;wet_adc?:number;mode?:string;emergency_locked?:boolean;lock_reason?:string;lock_recovery_supported?:boolean;lock_recovery_state?:string;lock_recovery_id?:string;lock_recovery_pending?:boolean;
   watering_supported?:boolean;start_threshold?:number;target_moisture?:number;target_delta?:number;stop_mode?:string;minimum_moisture_improvement?:number;
   pulse_seconds?:number;soak_seconds?:number;max_cycles?:number;max_valve_on_seconds?:number;max_session_seconds?:number;max_daily_valve_on_seconds?:number;cooldown_seconds?:number;sensor_stale_timeout?:number;offline_auto_enabled?:boolean;
   clock_synced?:boolean;mqtt_state?:number;mqtt_host?:string;mqtt_port?:number;mqtt_diagnostic?:string;

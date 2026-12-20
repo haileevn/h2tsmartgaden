@@ -515,6 +515,15 @@ def stop(id: str, ctx=Depends(context)):
     with transaction() as db:
         device = own(db, Device, id, ctx[0], True)
         device.locked = True
+        for recovery in db.scalars(
+            select(Command).where(
+                Command.tenant_id == ctx[0],
+                Command.device_id == id,
+                Command.kind == "LOCK_RECOVERY",
+                Command.status.in_(("WAITING_USB", "READY_USB", "USB_CONFIRMED")),
+            )
+        ):
+            recovery.status = "EXPIRED"
         for c in db.scalars(
             select(Command).where(
                 Command.tenant_id == ctx[0],
@@ -600,4 +609,8 @@ app.include_router(oauth_router)
 
 from .firmware_studio import router as studio_router  # noqa: E402
 
+from .lock_recovery import router as lock_recovery_router  # noqa: E402
+
 app.include_router(studio_router)
+
+app.include_router(lock_recovery_router)

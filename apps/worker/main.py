@@ -8,6 +8,7 @@ from h2t.db import transaction, scope
 from h2t.models import Device, Command
 from h2t.service import ingest, ack
 from h2t.contracts import TelemetryContract, AckContract
+from h2t.lock_recovery_worker import sync_lock_recoveries
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="h2t-worker")
@@ -68,9 +69,12 @@ while True:
 
                 sweep(db)
                 last_sweep = time.time()
+            recovery_devices = sync_lock_recoveries(db, client)
             for locked_device in db.scalars(
                 select(Device).where(Device.locked.is_(True))
             ):
+                if locked_device.id in recovery_devices:
+                    continue
                 client.publish(
                     f"h2t/smartgarden/v1/devices/{locked_device.id}/config/desired",
                     json.dumps({"schema_version": 1, "emergency_locked": True}),

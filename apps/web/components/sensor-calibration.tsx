@@ -6,8 +6,8 @@ import WateringConfig from './watering-config';
 export function validCalibration(dry:number|null,wet:number|null){
  return dry!==null&&wet!==null&&Number.isInteger(dry)&&Number.isInteger(wet)&&dry>0&&wet>0&&dry<4095&&wet<4095&&Math.abs(dry-wet)>=100;
 }
-type Props={status:DeviceStatus|null;busy:boolean;request:<T>(method:string,body?:Record<string,unknown>)=>Promise<T>;run:(fn:()=>Promise<void>)=>Promise<void>;onStatus:(s:DeviceStatus)=>void};
-export default function SensorCalibration({status,busy,request,run,onStatus}:Props){
+type Props={status:DeviceStatus|null;busy:boolean;prepareRecovery?:()=>Promise<{recovery_id:string;expires:number}>;confirmRecovery?:(id:string)=>Promise<boolean>;request:<T>(method:string,body?:Record<string,unknown>)=>Promise<T>;run:(fn:()=>Promise<void>)=>Promise<void>;onStatus:(s:DeviceStatus)=>void};
+export default function SensorCalibration({status,busy,prepareRecovery,confirmRecovery,request,run,onStatus}:Props){
  const [dry,setDry]=useState<number|null>(null),[wet,setWet]=useState<number|null>(null),[safe,setSafe]=useState(false),[saved,setSaved]=useState(false);
  useEffect(()=>{setDry(null);setWet(null);setSafe(false);setSaved(false);},[status?.hardware_id]);
  async function capture(kind:'dry'|'wet'){await run(async()=>{
@@ -40,6 +40,6 @@ export default function SensorCalibration({status,busy,request,run,onStatus}:Pro
  <button disabled={busy||!status.setup_active||!safe||!validCalibration(dry,wet)} onClick={save}>Lưu hiệu chuẩn vào ESP32</button>
  {saved&&<p role="status">ESP32 đã xác nhận lưu. Số đo cập nhật trong vài giây, giữ DISABLED và chưa commissioning.</p>}
  </>}
- {status&&<WateringConfig status={status} busy={busy} request={request} run={run} onStatus={onStatus}/>}
+ {status&&<WateringConfig status={status} busy={busy} prepareRecovery={prepareRecovery} confirmRecovery={confirmRecovery} request={request} run={run} onStatus={onStatus}/>}
  <small>Hiệu chuẩn qua USB hoạt động khi MQTT mất kết nối. Chỉ số 0–100% là tương đối theo hai mốc, không phải hàm lượng nước tuyệt đối. Lưu hiệu chuẩn giữ khóa an toàn và ngân sách tưới; không mở van.</small></section>;
 }
